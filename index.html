@@ -1,0 +1,2125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Open Shift — Schedule Calendar Interaction</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #dfe5ec; color: #282c3b; }
+  body {
+    font-family: Montserrat, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  #stage {
+    position: absolute; top: 0; left: 50%;
+    width: 1920px; height: 1080px;
+    transform: translateX(-50%) scale(var(--stage-scale, 1));
+    transform-origin: top center;
+    background: #e1e9ef;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  .app { width: 1920px; height: 1080px; padding: 24px; margin: 0; overflow: hidden; display: flex; flex-direction: column; }
+  .toolbar { flex: 0 0 72px; }
+
+  /* ===== Toolbar: mirrors ScheduleCalendarToolbar ===== */
+  .toolbar {
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    gap: 16px;
+    height: 72px;
+    padding-left: 16px;
+    overflow: hidden;
+    background: #fff;
+    border-radius: 2px;
+    box-shadow: 0 2px 8px rgba(108, 106, 205, .08);
+  }
+  .tb-icons { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+  .icon-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    color: #6f7485;
+    background: #fff;
+    border: 1px solid #b6c6e2;
+    border-radius: 2px;
+    cursor: pointer;
+  }
+  .icon-btn:hover { color: #6866cc; border-color: #6866cc; }
+  .icon-btn.selected { color: #6866cc; background: rgba(104,102,204,.14); border-color: #6768c6; }
+  .icon-btn svg { width: 20px; height: 20px; display: block; }
+  .icon-btn .badge {
+    position: absolute; top: -7px; right: -7px;
+    display: inline-grid; place-items: center;
+    min-width: 17px; height: 17px; padding: 0 4px;
+    color: #fff; background: #ff4d4f; border: 1px solid #fff;
+    border-radius: 999px; font-size: 10px; line-height: 1; font-weight: 700;
+  }
+  .divider { width: 1px; height: 22px; margin: 0 4px; background: rgba(0,0,0,.12); }
+  .view-toggle { display: inline-flex; }
+  .view-toggle .icon-btn { border-radius: 2px 0 0 2px; }
+  .view-toggle .icon-btn + .icon-btn { border-radius: 0 2px 2px 0; margin-left: -1px; }
+
+  .tb-primary { display: flex; flex-shrink: 0; align-items: stretch; align-self: stretch; min-height: 72px; max-height: 88px; }
+  .primary {
+    display: flex; flex: 0 0 64px; flex-direction: column; align-items: center; justify-content: center;
+    gap: 4px; width: 64px; min-width: 64px; padding: 8px 6px;
+    color: rgba(255,255,255,.95); background: #6866cc; border: 0; cursor: pointer;
+    font-size: 12px; line-height: 1.15; text-align: center;
+  }
+  .primary:nth-child(even) { background: #7472d2; }
+  .primary:hover { background: #5d5bc0; }
+  .primary svg { width: 22px; height: 22px; }
+  .primary span { white-space: nowrap; }
+
+  /* ===== Content / shell ===== */
+  .shell {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 16px;
+    background: #e1e9ef;
+  }
+  .grid-card {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    background: #fff;
+    border: 1px solid #e2e8ed;
+    border-radius: 2px;
+  }
+  .grid-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
+
+  /* ===== Calendar grid ===== */
+  .cal { width: 100%; height: auto; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 14px; }
+  .cal th, .cal td { border-right: 1px solid #e2e8ed; border-bottom: 1px solid #e2e8ed; padding: 0; vertical-align: middle; }
+  .cal th { height: 32px; padding: 0 12px; color: #6f7485; background: #f8f9fb; font-size: 14px; font-weight: 600; text-align: left; white-space: nowrap; }
+  .cal th:last-child, .cal td:last-child { border-right: 0; }
+  .cal tr:last-child td { border-bottom: 0; }
+  .cal .check { width: 40px; text-align: center; }
+  .cal .person-col { width: 220px; }
+  .cal .day-col { width: auto; }
+  .cal td.check { text-align: center; }
+  .cal td { font-size: 14px; }
+  .cal tbody tr { height: 60px; }
+  .cal td.person-col { padding: 8px 12px; }
+  .person { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .avatar { flex: 0 0 auto; display: grid; place-items: center; width: 24px; height: 24px; color: #6866cc; background: rgba(104,102,204,.12); border-radius: 50%; font-size: 14px; font-weight: 700; }
+  .pname { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pno { color: #6f7485; font-size: 12px; white-space: nowrap; }
+  .cell { position: relative; height: 64px; padding: 5px 7px; }
+  .cell-text { display: block; padding: 6px 2px; color: #282c3b; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cell-text.leave { color: #a86400; }
+  .off { color: #6f7485; font-size: 14px; padding: 6px 2px; }
+  .selected-cell { box-shadow: inset 0 0 0 2px #6866cc; }
+  .drop-ok { box-shadow: inset 0 0 0 2px #6866cc; background: rgba(104,102,204,.10) !important; }
+  .drop-bad { box-shadow: inset 0 0 0 2px #ff4d4f; background: rgba(255,77,79,.08) !important; cursor: not-allowed; }
+
+  /* ===== Gantt ===== */
+  .gantt { min-width: 900px; }
+  .g-head, .g-row { display: grid; grid-template-columns: 220px 1fr; border-bottom: 1px solid #e2e8ed; }
+  .g-head { background: #f8f9fb; }
+  .g-head .label { display: flex; align-items: center; padding: 0 12px; height: 32px; color: #6f7485; font-size: 12px; font-weight: 600; border-right: 1px solid #e2e8ed; }
+  .ticks { display: grid; grid-template-columns: repeat(13, 1fr); height: 32px; }
+  .ticks span { display: flex; align-items: center; justify-content: center; color: #6f7485; font-size: 11px; border-right: 1px solid #e2e8ed; }
+  .g-row { min-height: 64px; }
+  .g-row .person-col { border-right: 1px solid #e2e8ed; padding: 8px 12px; display: flex; align-items: center; }
+  .track { position: relative; background-image: repeating-linear-gradient(to right, #e2e8ed 0 1px, transparent 1px calc(100% / 13)); }
+  .bar { position: absolute; display: flex; align-items: center; padding: 0 6px; border-radius: 2px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar.shift { top: 12px; height: 22px; color: #4e4bb5; background: rgba(104,102,204,.20); border: 1px solid rgba(104,102,204,.35); }
+  .bar.leave { top: 12px; height: 22px; color: #a86400; background: rgba(250,173,20,.18); border: 1px solid rgba(212,136,6,.35); }
+  .g-row.drop-ok { background: rgba(104,102,204,.06); box-shadow: inset 0 0 0 2px #6866cc; }
+  .g-row.drop-bad { background: rgba(255,77,79,.06); box-shadow: inset 0 0 0 2px #ff4d4f; }
+
+  /* ===== List toolbar: CommonTable pattern ===== */
+  .table-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 10px; border-bottom: 1px solid #e2e8ed; }
+  .scope-count { color: #6f7485; font-size: 14px; white-space: nowrap; }
+  .tools-right { display: flex; align-items: center; gap: 8px; }
+  .search-box { position: relative; width: 300px; max-width: 42vw; }
+  .search-box input { width: 100%; height: 32px; padding: 0 30px 0 10px; color: #282c3b; background: #fff; border: 1px solid #b6c6e2; border-radius: 2px; font-size: 14px; }
+  .search-box input::placeholder { color: #a3a9b8; }
+  .search-box svg { position: absolute; top: 8px; right: 9px; width: 16px; height: 16px; color: #8c94a6; pointer-events: none; }
+  .tool-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; color: #6f7485; background: #fff; border: 1px solid #b6c6e2; border-radius: 2px; cursor: pointer; position: relative; }
+  .tool-btn:hover { color: #6866cc; border-color: #6866cc; }
+  .tool-btn svg { width: 17px; height: 17px; }
+  .tool-btn .dot { position: absolute; top: -3px; right: -3px; width: 7px; height: 7px; background: #ff4d4f; border: 1px solid #fff; border-radius: 50%; }
+
+  /* ===== Merged queue table ===== */
+  .qtable { width: 100%; min-width: 2300px; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 14px; color: #282c3b; }
+  .qtable th { position: sticky; top: 0; z-index: 2; height: 38px; padding: 0 7px; color: #282c3b; background: #f8f9fb; border-bottom: 1px solid #e2e8ed; border-right: 1px solid #e2e8ed; font-size: 14px; font-weight: 600; text-align: left; white-space: nowrap; }
+  .qtable thead tr:nth-child(2) th { top: 38px; }
+  .qtable th.sortable { cursor: pointer; user-select: none; }
+  .qtable th.sortable:hover { color: #6866cc; }
+  .sort-ind { display: inline-flex; flex-direction: column; gap: 2px; margin-left: 4px; vertical-align: middle; }
+  .sort-ind i { width: 0; height: 0; border-left: 3px solid transparent; border-right: 3px solid transparent; }
+  .sort-ind .up { border-bottom: 4px solid #b0b6c3; }
+  .sort-ind .down { border-top: 4px solid #b0b6c3; }
+  .qtable th.sort-asc .sort-ind .up { border-bottom-color: #6866cc; }
+  .qtable th.sort-desc .sort-ind .down { border-top-color: #6866cc; }
+  .qtable td { height: 38px; padding: 0 7px; font-size: 14px; color: #282c3b; border-bottom: 1px solid #e2e8ed; border-right: 1px solid #e2e8ed; vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .qtable th:last-child, .qtable td:last-child { border-right: 0; }
+  .qtable tbody tr:last-child td { border-bottom: 0; }
+  .qtable tbody tr.group-start td { background: #fff; }
+  .qtable tbody tr.child td { background: #fff; }
+  .qtable tbody tr.group-hover td { background: #fafbff; }
+  .qtable tbody tr.sel td { background: #f3f2fb; }
+  .qtable tbody tr.dragging td { opacity: .45; }
+  .qtable .drag-col { text-align: center; padding: 0; }
+  .qtable .status-cell { font-size: 14px; }
+  .qtable .parent-cell { font-weight: 400; }
+  .qtable .when b { font-weight: 400; }
+  .qtable tbody td:not(.parent-cell) { color: #282c3b; font-weight: 400; }
+  .qtable .group-start .parent-cell { border-bottom-color: #e2e8ed; }
+  .qtable .child .segment-cell { background: #fcfdff; }
+  .seg { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 2px; font-size: 11px; font-weight: 500; }
+  .seg.regular { color: #4e4bb5; background: #f3f2fb; border: 1px solid #d9d7f4; }
+  .seg.break { color: #8a6100; background: #fff8e8; border: 1px solid #ffe1a8; }
+  .seg.pay { color: #7a3e00; background: #fff2e8; border: 1px solid #ffd0b0; }
+  .qtable td .seg { display: inline; height: auto; padding: 0; color: #282c3b; background: transparent; border: 0; border-radius: 0; font-size: 14px; font-weight: 400; }
+  .lock { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; }
+  .lock svg { width: 12px; height: 12px; }
+  .lock.locked { color: #a86400; }
+  .lock.unlocked { color: #8c94a6; }
+  .qtable .comment-cell { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+  /* Freeze left: drag, Shift Date, Open Shift */
+  .qtable thead th:nth-child(1), .qtable tbody tr.group-start td:nth-child(1) { position: sticky; left: 0; z-index: 4; background: #fff; }
+  .qtable thead th:nth-child(2), .qtable tbody tr.group-start td:nth-child(2) { position: sticky; left: 28px; z-index: 4; background: #fff; }
+  .qtable thead th:nth-child(3), .qtable tbody tr.group-start td:nth-child(3) { position: sticky; left: 128px; z-index: 4; background: #fff; box-shadow: inset -1px 0 0 #e2e8ed; }
+  .qtable thead th:nth-child(1), .qtable thead th:nth-child(2), .qtable thead th:nth-child(3) { z-index: 6; background: #f8f9fb; }
+
+  /* Freeze right: Source Personnel, Source Group, Generated Time, Status, Action */
+  .qtable thead th:nth-child(15), .qtable tbody tr.group-start td:nth-child(15) { position: sticky; right: 452px; z-index: 4; background: #fff; box-shadow: inset 1px 0 0 #e2e8ed; }
+  .qtable thead th:nth-child(16), .qtable tbody tr.group-start td:nth-child(16) { position: sticky; right: 302px; z-index: 4; background: #fff; }
+  .qtable thead th:nth-child(17), .qtable tbody tr.group-start td:nth-child(17) { position: sticky; right: 152px; z-index: 4; background: #fff; }
+  .qtable thead th:nth-child(18), .qtable tbody tr.group-start td:nth-child(18) { position: sticky; right: 72px; z-index: 4; background: #fff; }
+  .qtable thead th:nth-child(19), .qtable tbody tr.group-start td:nth-child(19) { position: sticky; right: 0; z-index: 4; background: #fff; box-shadow: inset 1px 0 0 #e2e8ed; }
+  .qtable thead th:nth-child(15), .qtable thead th:nth-child(16), .qtable thead th:nth-child(17), .qtable thead th:nth-child(18), .qtable thead th:nth-child(19) { z-index: 6; background: #f8f9fb; }
+  .muted { color: #8c94a6; }
+
+  /* ===== Assign modal: full Open Shift + existing schedule details ===== */
+  #assign-mask { padding: 0; place-items: stretch; }
+  #assign-mask .modal.assign-wide { width: 100%; height: 100%; max-width: none; max-height: none; border-radius: 0; display: flex; flex-direction: column; }
+  .modal.assign-wide .modal-body { flex: 1 1 auto; overflow: auto; display: block; padding: 12px 18px 48px; }
+
+  .form-section { margin-top: 10px; }
+  .form-section:first-child { margin-top: 0; }
+  .section-title { display: flex; align-items: center; height: 36px; padding: 0 14px; color: #282c3b; background: #f1f0fa; border-left: 4px solid #6866cc; border-radius: 2px; font-size: 14px; font-weight: 500; }
+  .section-body { padding-top: 8px; }
+  #assign-info-section { margin-top: 32px; }
+  .assign-summary { display: block; padding: 0 12px; background: #fff; border: 1px solid #f0f0f0; border-radius: 2px; }
+  .assign-summary > div { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; align-items: baseline; min-width: 0; padding: 5px 0; border-bottom: 1px solid #f0f0f0; }
+  .assign-summary > div:last-child { border-bottom: 0; }
+  .assign-summary span { color: #6f7485; font-size: 14px; font-weight: 500; line-height: 1.35; white-space: nowrap; }
+  .assign-summary b { min-width: 0; margin: 0; color: #282c3b; font-size: 14px; font-weight: 500; line-height: 1.35; text-align: left; white-space: normal; }
+  .lock-value { color: #282c3b; font-size: 14px; }
+  .summary-status { color: #ad6800; }
+
+  .assign-row { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 24px; }
+  .assign-label { padding-top: 0; color: #282c3b; font-size: 14px; font-weight: 500; text-align: right; line-height: 1.35; white-space: nowrap; }
+  .assign-label .req { color: #ff4d4f; margin-right: 2px; }
+  .assign-row.table-row .assign-label { height: 38px; display: flex; align-items: center; justify-content: flex-end; padding-top: 0; }
+  .summary-row, #existing-row, #rule-row, #merged-row { align-items: center; }
+  .summary-row .readonly-value, #existing-row .readonly-value, #merged-row .readonly-value { padding-top: 0; }
+  .rule-line { padding-top: 0; }
+  .candidate-row .assign-label { height: 32px; display: flex; align-items: center; justify-content: flex-end; padding-top: 0; }
+  .assign-label small { display: block; margin-top: 2px; color: #8c94a6; font-size: 11px; font-weight: 400; }
+  .assign-content { min-width: 0; }
+  .assign-content > select { width: 100%; height: 32px; padding: 0 8px; color: #282c3b; background: #fff; border: 1px solid #b6c6e2; border-radius: 2px; font-size: 14px; font-weight: 400; }
+
+  .assign-shift-line { display: flex; align-items: baseline; gap: 8px; margin: 8px 0; font-size: 12px; }
+  .assign-shift-line span { color: #6f7485; }
+  .assign-shift-line b { color: #282c3b; font-weight: 500; }
+  .merged-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .preoccupied { display: inline-flex; align-items: center; gap: 7px; color: #6f7485; font-size: 12px; }
+  .preoccupied b { color: #282c3b; font-weight: 500; }
+  .unavailable-head { display: flex; align-items: baseline; gap: 6px; margin: 14px 0 7px; }
+  .unavailable-head h5 { margin: 0; color: #282c3b; font-size: 13px; font-weight: 600; }
+  .unavailable-head span { color: #8c94a6; font-size: 11px; }
+  .assign-table.compact { min-width: 0; }
+
+  .assign-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; padding: 9px 12px; border-left: 3px solid #d9d9d9; border-radius: 2px; background: #fafafa; font-size: 14px; }
+  .assign-result .result-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; }
+  .assign-result .result-main b { font-size: 14px; font-weight: 600; }
+  .assign-result .result-main span { color: #6f7485; font-size: 14px; }
+  .assign-result.green { border-left-color: #52c41a; background: #f6ffed; }
+  .assign-result.green b { color: #237804; }
+  .assign-result.amber { border-left-color: #faad14; background: #fffbe6; }
+  .assign-result.amber b { color: #ad6800; }
+  .assign-result.red { border-left-color: #ff4d4f; background: #fff1f0; }
+  .assign-result.red b { color: #cf1322; }
+  .reason-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .reason-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; color: #cf1322; background: #fff; border: 1px solid #ffa39e; border-radius: 2px; font-size: 14px; }
+  .reason-chip.amber { color: #ad6800; border-color: #ffe58f; }
+  .merged-note { margin: 0 0 7px; color: #389e0d; font-size: 12px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+  .assign-section { margin-top: 16px; }
+  .assign-section h4 { margin: 0 0 7px; color: #282c3b; font-size: 14px; font-weight: 600; }
+  .assign-section h4 span { margin-left: 4px; color: #8c94a6; font-size: 11px; font-weight: 400; }
+  .existing-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+  .existing-summary { color: #282c3b; font-size: 14px; font-weight: 400; }
+  .existing-tags:empty { display: none; }
+  .readonly-value { padding-top: 6px; color: #282c3b; font-size: 14px; }
+  .rule-line { display: flex; align-items: center; gap: 12px; padding-top: 6px; font-size: 14px; font-weight: 400; }
+  .rule-line b { font-weight: 400; }
+  .rule-value { padding: 0; color: #6866cc; background: none; border: 0; font-size: 14px; font-weight: 400; cursor: pointer; text-align: left; }
+  .rule-value:hover { color: #4e4bb5; text-decoration: underline; }
+  .rule-value:disabled { color: #282c3b; cursor: default; text-decoration: none; }
+  .rule-link { padding: 0; color: #6866cc; background: none; border: 0; font-size: 13px; cursor: pointer; }
+  .rule-link:hover { color: #4e4bb5; text-decoration: underline; }
+  .rule-link:disabled { color: #b6bcc9; cursor: default; text-decoration: none; }
+  .rule-modal { width: min(560px, calc(100vw - 32px)); }
+  .rule-body { padding: 0; }
+  .rule-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .rule-table th { width: 190px; padding: 11px 16px; color: #6f7485; background: #fafafa; border-bottom: 1px solid #f0f0f0; font-weight: 400; text-align: left; }
+  .rule-table td { padding: 11px 16px; color: #282c3b; border-bottom: 1px solid #f0f0f0; }
+  .source-tag { display: inline-flex; align-items: center; height: 22px; padding: 0 6px; color: #531dab; background: #f9f0ff; border: 1px solid #d3adf7; border-radius: 2px; font-size: 14px; white-space: nowrap; }
+  .source-tag.existing { color: #595959; background: #fafafa; border-color: #d9d9d9; }
+
+  .existing-tags { display: flex; align-items: center; gap: 6px; }
+  .assign-table-wrap { overflow: auto; border: 1px solid #e2e8ed; border-radius: 2px; }
+  .assign-table { width: 100%; min-width: 1080px; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 14px; }
+  .assign-table th { height: 38px; padding: 0 7px; color: #282c3b; background: #f8f9fb; border-bottom: 1px solid #e2e8ed; border-right: 1px solid #e2e8ed; font-size: 14px; font-weight: 600; text-align: left; white-space: nowrap; }
+  .assign-table td { height: 38px; padding: 0 7px; color: #282c3b; border-bottom: 1px solid #e2e8ed; border-right: 1px solid #e2e8ed; vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .assign-table th:last-child, .assign-table td:last-child { border-right: 0; }
+  .assign-table th.num, .assign-table td.num { text-align: right; }
+  .assign-table { width: 100%; min-width: 0; }
+  .assign-table th:first-child, .assign-table td:first-child,
+  .bidding-seg-table th:first-child, .bidding-seg-table td:first-child,
+  .sg-table th:first-child, .sg-table td:first-child { width: 64px; text-align: center; }
+  .path-cell { direction: rtl; text-align: left; }
+  .path-cell > span { direction: ltr; unicode-bidi: isolate; }
+  .assign-table tbody tr:last-child td { border-bottom: 0; }
+  .assign-table .comment-cell { max-width: 150px; }
+  .assign-summary .tag { font-size: 14px; line-height: 20px; }
+  .assign-empty { padding: 12px; color: #8c94a6; background: #fafafa; border: 1px dashed #e2e8ed; border-radius: 2px; font-size: 14px; }
+  .table-empty-row td { height: 166px; padding: 0 !important; background: #fff; }
+  .table-empty { min-height: 166px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #8c94a6; font-size: 14px; }
+  .table-empty svg { width: 42px; height: 42px; fill: none; stroke: #bfbfbf; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+
+
+
+  /* ===== Delete Popconfirm ===== */
+  .popconfirm {
+    position: absolute; z-index: 80; width: 300px; padding: 12px 14px 10px;
+    color: #282c3b; background: #fff; border: 1px solid #e2e8ed; border-radius: 2px;
+    box-shadow: 0 6px 16px rgba(0,0,0,.14); font-size: 13px;
+  }
+  .popconfirm::before { content: ""; position: absolute; top: -6px; right: 30px; width: 10px; height: 10px; background: #fff; border-left: 1px solid #e2e8ed; border-top: 1px solid #e2e8ed; transform: rotate(45deg); }
+  .popconfirm-text { margin: 0 0 10px; line-height: 1.45; }
+  .popconfirm-actions { display: flex; justify-content: flex-end; gap: 12px; }
+  .popconfirm-btn { padding: 0; color: #6866cc; background: transparent; border: 0; font-size: 13px; cursor: pointer; }
+  .popconfirm-btn.confirm { color: #6866cc; font-weight: 600; }
+  .popconfirm-btn:hover { color: #4e4bb5; text-decoration: underline; }
+
+  /* ===== Data Filter modal ===== */
+  .modal.filter-modal { width: min(830px, calc(100vw - 32px)); height: auto; max-height: calc(100vh - 48px); display: flex; flex-direction: column; }
+  .modal.filter-modal .modal-body { display: block; overflow: auto; padding: 16px 20px 8px; }
+  .filter-row { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 12px; align-items: center; margin-bottom: 14px; }
+  .filter-row > label { color: #6f7485; font-size: 13px; text-align: right; line-height: 1.3; white-space: nowrap; }
+  .filter-control { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .filter-control input, .filter-control select { height: 32px; min-width: 0; padding: 0 8px; color: #282c3b; background: #fff; border: 1px solid #b6c6e2; border-radius: 2px; font-size: 13px; }
+  .filter-control input::placeholder { color: #a3a9b8; }
+  .filter-control .op { flex: 0 0 110px; width: 110px; }
+  .filter-control .grow { flex: 1; min-width: 0; }
+  .filter-control .date { width: 150px; flex: 0 0 150px; }
+  .filter-control .datetime { width: 190px; flex: 0 0 190px; }
+  .filter-control .time { width: 110px; flex: 0 0 110px; }
+  .filter-control .sep { color: #8c94a6; font-size: 12px; }
+  .filter-control .search-wrap { position: relative; flex: 1; min-width: 0; }
+  .filter-control .search-wrap input { width: 100%; padding-right: 28px; }
+  .filter-control .search-wrap svg { position: absolute; top: 8px; right: 8px; width: 15px; height: 15px; color: #8c94a6; pointer-events: none; }
+  .filter-checks { display: flex; flex-wrap: wrap; gap: 8px 18px; min-height: 32px; align-items: center; }
+  .filter-checks label { display: inline-flex; align-items: center; gap: 5px; color: #282c3b; font-size: 13px; }
+  .filter-checks input { margin: 0; }
+  .filter-hint { margin-top: 2px; color: #8c94a6; font-size: 11px; }
+  .ms { position: relative; flex: 1; min-width: 0; }
+  .ms-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 32px; padding: 0 8px; color: #282c3b; background: #fff; border: 1px solid #b6c6e2; border-radius: 2px; font-size: 13px; text-align: left; cursor: pointer; }
+  .ms-trigger .placeholder { color: #a3a9b8; }
+  .ms-trigger svg { width: 12px; height: 12px; color: #8c94a6; flex: 0 0 auto; }
+  .ms-menu { position: absolute; top: 34px; left: 0; z-index: 5; width: 100%; padding: 5px 0; background: #fff; border: 1px solid #e2e8ed; border-radius: 2px; box-shadow: 0 4px 12px rgba(0,0,0,.12); }
+  .ms-menu label { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; color: #282c3b; font-size: 12px; cursor: pointer; }
+  .ms-menu label:hover { background: #f5f7ff; }
+  .ms-menu input { margin: 0; }
+  #fs-status-ms .ms-menu { top: auto; bottom: 34px; }
+  .filter-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 20px; border-top: 1px solid #f0f0f0; }
+  .filter-foot .right { display: flex; gap: 12px; }
+  .link.reset { color: #6866cc; font-size: 13px; }
+
+  /* ===== New Single Shift modal ===== */
+  #bidding-mask { padding: 0; place-items: stretch; }
+  #bidding-mask .modal.wide { width: 100%; height: 100%; max-width: none; max-height: none; border-radius: 0; display: flex; flex-direction: column; }
+  .modal.wide .modal-head { flex: 0 0 auto; }
+  .modal.wide .modal-body { flex: 1 1 auto; overflow: auto; padding: 0 20px 48px; display: block; }
+  .modal.wide .modal-foot { flex: 0 0 auto; }
+  #bidding-mask select { -webkit-appearance: none; appearance: none; padding-right: 30px; background-color: #fff; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236f7485' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; background-size: 12px 12px; }
+  .bidding-note { margin: 12px 0 4px; padding: 8px 10px; color: #4e4bb5; background: #f6f5ff; border: 1px solid #e1defa; border-radius: 2px; font-size: 12px; }
+  .modal.wide .form-section { padding: 0; border-bottom: 0; }
+  .modal.wide .form-section h4 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+  .form-row { display: grid; grid-template-columns: 300px minmax(0,1fr); gap: 18px; align-items: start; padding: 0; margin-top: 24px; }
+  .form-row > label { color: #282c3b; text-align: right; padding-top: 9px; font-size: 14px; font-weight: 500; white-space: nowrap; }
+  .form-row > label.table-title { padding-top: 19px; }
+  .form-row .control { min-width: 0; }
+  .bidding-pair { display: grid; grid-template-columns: 1fr 1.35fr; gap: 12px; max-width: 760px; }
+  .bidding-pair select { max-width: none; }
+  #bidding-mask .bidding-pair select:disabled { color: #8c94a6; -webkit-text-fill-color: #8c94a6; background-color: #f5f5f5 !important; border-color: #d9d9d9; cursor: not-allowed; opacity: 1; }
+  .form-row .control input[type="text"], .form-row .control select { width: 100%; max-width: 520px; height: 38px; padding: 0 8px; color: #282c3b; background-color: #fff; border: 1px solid #b6c6e2; border-radius: 2px; font-size: 14px; }
+  .form-row .control input:disabled, .form-row .control select:disabled { color: #282c3b; background: #f5f5f5; cursor: not-allowed; }
+  .inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .bidding-seg-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 14px; }
+  .bidding-seg-table th { height: 38px; padding: 0 8px; color: #282c3b; background: #f8f9fb; border: 1px solid #e2e8ed; font-size: 14px; font-weight: 600; text-align: left; }
+  .bidding-seg-table td { height: 38px; padding: 0 8px; color: #282c3b; border-right: 1px solid #e2e8ed; border-bottom: 1px solid #e2e8ed; font-size: 14px; }
+  .bidding-seg-table td:first-child { border-left: 1px solid #e2e8ed; }
+  .bidding-seg-table th.num, .bidding-seg-table td.num { text-align: right; }
+  .group-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; background: #fafafa; border: 1px solid #e2e8ed; border-radius: 2px; font-size: 12px; }
+  .group-chip button { border: 0; background: transparent; color: #ff4d4f; cursor: pointer; }
+  .schedule-group-editor { width: 100%; max-width: none; }
+  .sg-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; background: #fff; }
+  .sg-table th { height: 38px; padding: 0 7px; color: #282c3b; background: #fafafa; border: 1px solid #d9d9d9; font-size: 14px; font-weight: 600; text-align: left; }
+  .sg-table td { height: 48px; padding: 0 6px; color: #282c3b; border: 1px solid #d9d9d9; vertical-align: middle; font-size: 14px; }
+  .sg-table select { width: 100%; height: 30px; padding: 0 6px; color: #282c3b; background-color: #fff; border: 1px solid #d9d9d9; border-radius: 2px; font-size: 14px; }
+  .sg-req { margin-right: 2px; color: #ff4d4f; }
+  .sg-action { width: 100%; height: 24px; color: #8c94a6; background: transparent; border: 0; cursor: pointer; font-size: 16px; line-height: 1; }
+  .sg-add { width: 100%; height: 32px; margin-top: 8px; color: #722ed1; background: #fff; border: 1px dashed #d3adf7; border-radius: 2px; cursor: pointer; font-size: 12px; }
+  .radio-line { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 13px; }
+  .radio-line input { margin: 0; }
+  .switch { position: relative; display: inline-block; width: 36px; height: 20px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span { position: absolute; inset: 0; background: #d9d9d9; border-radius: 999px; transition: .15s; }
+  .switch span::before { content: ""; position: absolute; width: 16px; height: 16px; left: 2px; top: 2px; background: #fff; border-radius: 50%; transition: .15s; }
+  .switch input:checked + span { background: #6866cc; }
+  .switch input:checked + span::before { transform: translateX(16px); }
+  .readonly-hint { color: #8c94a6; font-size: 11px; margin-top: 3px; }
+
+  /* ===== Bottom panel: mirrors workload-statistics-panel ===== */
+  .panel { flex: 0 0 auto; margin-top: 8px; background: #fff; border: 1px solid #e2e8ed; border-radius: 2px; overflow: hidden; }
+  .panel.collapsed .resizer { display: none; }
+  .panel.collapsed { border-radius: 2px; }
+  .resizer { height: 6px; background: linear-gradient(180deg,#f9fafc 0%,#eef1f6 52%,#e6ebf4 100%); border-radius: 5px 5px 0 0; cursor: row-resize; position: relative; }
+  .resizer::after { content: ""; position: absolute; top: 50%; left: 50%; width: 28px; height: 3px; margin: -1px 0 0 -14px; background: rgba(24,28,40,.10); border-radius: 2px; box-shadow: 0 0 0 1px rgba(255,255,255,.55); }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px; height: 26px; background: #eef1f6; border-bottom: 1px solid #e2e8ed; }
+  .tabs { display: flex; align-items: flex-end; gap: 4px; height: 26px; min-width: 0; overflow-x: auto; }
+  .tab { height: 28px; padding: 0 10px; color: rgba(0,0,0,.65); background: #e4e9f0; border: 1px solid #d5dde8; border-bottom: none; border-radius: 3px 3px 0 0; font-size: 14px; font-weight: 600; line-height: 24px; white-space: nowrap; cursor: pointer; }
+  .tab.on { color: #282c3b; background: #fff; border-color: #e2e8ed; border-bottom: 1px solid #fff; }
+  .tab .badge { display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin-left: 5px; padding: 0 4px; color: #fff; background: #ff4d4f; border-radius: 999px; font-size: 10px; line-height: 1; }
+  .collapse { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; color: rgba(0,0,0,.55); background: #e2e8ed; border: 0; border-radius: 2px; cursor: pointer; font-size: 12px; }
+  .panel-body { background: #fff; }
+  .filters { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 10px; border-bottom: 1px solid #e2e8ed; flex-wrap: wrap; }
+  .filter { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; color: #6f7485; background: #fff; border: 1px solid #d9d9d9; border-radius: 2px; font-size: 12px; }
+  .filter b { color: #282c3b; font-weight: 500; }
+  .filter.reset { color: #6866cc; border-color: transparent; cursor: pointer; }
+  .table-wrap { overflow: auto; max-height: 460px; overscroll-behavior: contain; scrollbar-width: thin; }
+  .table-wrap::-webkit-scrollbar { width: 10px; height: 10px; }
+  .table-wrap::-webkit-scrollbar-track { background: #f1f3f6; }
+  .table-wrap::-webkit-scrollbar-thumb { background: #c1c7d0; border: 2px solid #f1f3f6; border-radius: 6px; }
+  .table-wrap::-webkit-scrollbar-thumb:hover { background: #aab1bd; }
+  .h-scroll { position: relative; height: 12px; margin: 4px 0 0; background: #f1f3f6; border-radius: 6px; cursor: pointer; }
+  .h-thumb { position: absolute; top: 2px; left: 0; height: 8px; min-width: 40px; background: #c1c7d0; border-radius: 4px; }
+  .h-thumb:hover { background: #aab1bd; }
+  .drag-handle { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 28px; color: #9aa1ad; cursor: grab; user-select: none; }
+  .drag-handle:active { cursor: grabbing; }
+  .drag-handle svg { width: 14px; height: 14px; }
+  .when b { display: block; font-size: 14px; font-weight: 600; line-height: 1.2; }
+  .when small { display: block; color: #6f7485; font-size: 14px; line-height: 1.2; }
+  .mini-person { display: flex; align-items: center; gap: 7px; }
+  .mini-person .avatar { width: 20px; height: 20px; font-size: 9px; }
+  .tag { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 2px; font-size: 14px; font-weight: 500; }
+  .tag.open { color: #a86400; background: #fff7e6; border: 1px solid #ffd591; }
+  .tag.bidding { color: #4e4bb5; background: #f3f2fb; border: 1px solid #c9c7ef; }
+  .tag.assigned { color: #2f8f46; background: #f0f9eb; border: 1px solid #b7e1a1; }
+  .tag.expired { color: #8c8c8c; background: #fafafa; border: 1px solid #d9d9d9; }
+  .tag.conflict { color: #cf1322; background: #fff1f0; border: 1px solid #ffa39e; }
+  .actions { display: flex; align-items: center; gap: 8px; }
+  .qtable td.action-cell { overflow: visible; }
+  .action-menu { position: relative; display: flex; align-items: center; justify-content: center; }
+  .action-trigger { width: 28px; height: 28px; padding: 0; color: #6f7485; background: transparent; border: 0; border-radius: 2px; font-size: 20px; line-height: 24px; cursor: pointer; }
+  .action-trigger:hover, .action-menu:focus-within .action-trigger { color: #6866cc; background: #f3f2fb; }
+  .action-popover { display: none; position: absolute; top: 30px; right: 0; z-index: 30; min-width: 150px; padding: 4px 0; background: #fff; border: 1px solid #e2e8ed; border-radius: 2px; box-shadow: 0 6px 16px rgba(0,0,0,.14); }
+  
+  .action-popover .actions { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+  .action-popover .link { display: block; width: 100%; padding: 7px 12px; text-align: left; font-size: 14px; }
+  .action-popover .link:hover { background: #f5f7ff; }
+  .floating-action-popover { position: fixed !important; display: block !important; z-index: 9999 !important; width: max-content; min-width: 0; padding: 4px 0; background: #fff; border: 1px solid #e2e8ed; border-radius: 2px; box-shadow: 0 6px 16px rgba(0,0,0,.18); }
+  .floating-action-popover .actions { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+  .floating-action-popover .link { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 24px 8px 12px; text-align: left; font-size: 14px; white-space: nowrap; }
+  .floating-action-popover .link svg { width: 16px; height: 16px; flex: 0 0 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .floating-action-popover .link:hover { background: #f5f7ff; }
+  .link { padding: 0; color: #6866cc; background: transparent; border: 0; cursor: pointer; font-size: 14px; }
+  .link:hover { color: #4e4bb5; text-decoration: underline; }
+  .link.danger { color: #ff4d4f; }
+  .link:disabled { color: #acafb9; cursor: not-allowed; text-decoration: none; }
+  .outside { display: block; margin-top: 1px; color: #8c8c8c; font-size: 11px; }
+  .pager { display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 10px; color: #6f7485; border-top: 1px solid #e2e8ed; font-size: 12px; }
+  .hidden { display: none !important; }
+
+  /* ===== Modal: Ant-like ===== */
+  .mask { position: fixed; inset: 0; z-index: 50; display: none; place-items: center; padding: 16px; background: rgba(0,0,0,.45); }
+  .mask.show { display: grid; }
+  .modal { width: min(640px, 100%); background: #fff; border-radius: 2px; box-shadow: 0 6px 16px rgba(0,0,0,.18); overflow: hidden; }
+  .modal-head { display: flex; align-items: center; justify-content: space-between; height: 48px; padding: 0 16px; border-bottom: 1px solid #f0f0f0; }
+  .modal-head h3 { margin: 0; font-size: 16px; font-weight: 600; }
+  .modal-head button { border: 0; background: transparent; color: #6f7485; font-size: 18px; cursor: pointer; }
+  .modal-body { padding: 16px; display: grid; gap: 14px; }
+  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; padding: 10px 12px; background: #fafafa; border: 1px solid #f0f0f0; border-radius: 2px; font-size: 13px; }
+  .info-grid span { color: #6f7485; }
+  .info-grid b { color: #282c3b; font-weight: 500; }
+  .field { display: grid; gap: 6px; }
+  .field label { color: #282c3b; font-size: 14px; font-weight: 500; }
+  .field select { height: 32px; padding: 0 8px; background: #fff; border: 1px solid #b6c6e2; border-radius: 2px; font-size: 14px; }
+  .hint { color: #6f7485; font-size: 12px; }
+  .conflict { color: #ff4d4f; font-size: 12px; }
+  .modal-foot { display: flex; justify-content: flex-end; gap: 12px; padding: 10px 16px; border-top: 1px solid #f0f0f0; }
+  .btn { height: 32px; padding: 0 14px; border-radius: 2px; font-size: 14px; cursor: pointer; }
+  .btn.default { color: #282c3b; background: #fff; border: 1px solid #b6c6e2; }
+  .btn.primary { color: #fff; background: #6866cc; border: 1px solid #6866cc; }
+  .btn.primary:hover { background: #5d5bc0; }
+
+  .toast { position: fixed; left: 50%; bottom: 24px; z-index: 60; transform: translateX(-50%); padding: 8px 14px; color: #fff; background: #282c3b; border-radius: 2px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .18s; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="stage">
+<div class="app">
+  <!-- Toolbar -->
+  <div class="toolbar">
+    <div class="tb-icons">
+      <button class="icon-btn" title="Date Filter" aria-label="Date Filter">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>
+      </button>
+      <button class="icon-btn" title="Personnel Filter" aria-label="Personnel Filter">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="10" r="2.4"/><path d="M8.5 16c.7-1.4 1.9-2.1 3.5-2.1s2.8.7 3.5 2.1"/></svg>
+      </button>
+      <span class="divider"></span>
+      <span class="view-toggle">
+        <button class="icon-btn selected" data-view="calendar" title="Calendar View" aria-label="Calendar View">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="15" rx="1.5"/><path d="M4 9h16M8 3v4M16 3v4"/></svg>
+        </button>
+        <button class="icon-btn" data-view="gantt" title="Gantt View" aria-label="Gantt View">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h9M4 12h13M4 18h7"/><path d="M4 3v18"/></svg>
+        </button>
+      </span>
+      <span class="divider"></span>
+      <button class="icon-btn" title="Quick Operation Mode" aria-label="Quick Operation Mode">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 17h6M17 14v6"/></svg>
+      </button>
+      <button class="icon-btn" title="Latest Schedule Snapshot" aria-label="Latest Schedule Snapshot">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="15" rx="1.5"/><path d="M8 3v4M16 3v4M8 13l2.5 2.5L16 10"/></svg>
+      </button>
+      <button class="icon-btn" id="toolbar-open-shift" title="Open Shift (1)" aria-label="Open Shift">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3.5 5h17l-6.5 7.6V19l-4 1.8v-8.2L3.5 5z"/></svg>
+        <span class="badge">1</span>
+      </button>
+      <button class="icon-btn" title="Statistics &amp; KPI" aria-label="Statistics & KPI">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+      </button>
+      <button class="icon-btn" title="Alert" aria-label="Alert">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 16H3L12 3z"/><path d="M12 9v5M12 17h.01"/></svg>
+      </button>
+      <button class="icon-btn" title="Display Field Settings" aria-label="Display Field Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a7 7 0 0 0-1.7-1L14.5 3h-5l-.4 2.6a7 7 0 0 0-1.7 1l-2.3-1-2 3.4 2 1.5a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 1.7 1l.4 2.6h5l.4-2.6a7 7 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5a7 7 0 0 0 .1-1z"/></svg>
+      </button>
+      <button class="icon-btn" title="Goto" aria-label="Goto">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 7H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-4"/><path d="M14 4h6v6M20 4l-8 8"/></svg>
+      </button>
+    </div>
+    <div class="tb-primary">
+      <button class="primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="15" rx="1.5"/><path d="M4 9h16M8 3v4M16 3v4"/></svg><span>Schedule</span></button>
+      <button class="primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16v12H4zM8 7V5h8v2M8 12h8M8 15h5"/></svg><span>Snapshot</span></button>
+      <button class="primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3"/><path d="M3 20c.8-3 2.8-4.5 6-4.5s5.2 1.5 6 4.5"/><path d="M16 8h5M18.5 5.5v5"/></svg><span>Turnover</span></button>
+      <button class="primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg><span>Audit</span></button>
+      <button class="primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 3L3 10l7 3 3 7 8-17z"/></svg><span>Publish</span></button>
+      <button class="primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span>Withdraw</span></button>
+    </div>
+  </div>
+
+  <div class="shell">
+    <!-- Calendar -->
+    <div class="grid-card" id="view-calendar">
+      <div class="grid-scroll">
+        <table class="cal">
+          <thead>
+            <tr>
+              <th class="check"><input type="checkbox" aria-label="Select all" /></th>
+              <th class="person-col">Personnel</th>
+              <th class="day-col">Sun 12-20</th>
+              <th class="day-col">Mon 12-21</th>
+              <th class="day-col">Tue 12-22</th>
+              <th class="day-col">Wed 12-23</th>
+              <th class="day-col">Thu 12-24</th>
+              <th class="day-col">Fri 12-25</th>
+              <th class="day-col">Sat 12-26</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr data-row="zs">
+              <td class="check"><input type="checkbox" aria-label="Select 张三" /></td>
+              <td class="person-col"><div class="person"><span class="avatar">张</span><div><div class="pname">张三</div><div class="pno">001</div></div></div></td>
+              <td class="cell" data-resource="zs" data-date="2026-12-20" data-name="张三(001)">
+                <div class="cell-text leave">Annual Leave 8h</div>
+              </td>
+              <td class="cell" data-resource="zs" data-date="2026-12-21" data-name="张三(001)"><div class="cell-text">09:00-18:00</div></td>
+              <td class="cell" data-resource="zs" data-date="2026-12-22" data-name="张三(001)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="zs" data-date="2026-12-23" data-name="张三(001)"><div class="cell-text">09:00-18:00</div></td>
+              <td class="cell" data-resource="zs" data-date="2026-12-24" data-name="张三(001)"><div class="cell-text">09:00-18:00</div></td>
+              <td class="cell" data-resource="zs" data-date="2026-12-25" data-name="张三(001)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="zs" data-date="2026-12-26" data-name="张三(001)"><div class="cell-text">10:00-19:00</div></td>
+            </tr>
+            <tr data-row="ls">
+              <td class="check"><input type="checkbox" aria-label="Select 李四" /></td>
+              <td class="person-col"><div class="person"><span class="avatar">李</span><div><div class="pname">李四</div><div class="pno">002</div></div></div></td>
+              <td class="cell" data-resource="ls" data-date="2026-12-20" data-name="李四(002)"><div class="cell-text">09:00-18:00</div></td>
+              <td class="cell" data-resource="ls" data-date="2026-12-21" data-name="李四(002)"><div class="cell-text">10:00-19:00</div></td>
+              <td class="cell" data-resource="ls" data-date="2026-12-22" data-name="李四(002)"><div class="cell-text">09:00-18:00</div></td>
+              <td class="cell" data-resource="ls" data-date="2026-12-23" data-name="李四(002)"><div class="cell-text">10:00-19:00</div></td>
+              <td class="cell" data-resource="ls" data-date="2026-12-24" data-name="李四(002)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="ls" data-date="2026-12-25" data-name="李四(002)"><div class="cell-text">09:00-18:00</div></td>
+              <td class="cell" data-resource="ls" data-date="2026-12-26" data-name="李四(002)"><div class="cell-text">09:00-18:00</div></td>
+            </tr>
+            <tr data-row="ww">
+              <td class="check"><input type="checkbox" aria-label="Select 王五" /></td>
+              <td class="person-col"><div class="person"><span class="avatar">王</span><div><div class="pname">王五</div><div class="pno">003</div></div></div></td>
+              <td class="cell" data-resource="ww" data-date="2026-12-20" data-name="王五(003)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="ww" data-date="2026-12-21" data-name="王五(003)">
+                <div class="cell-text">09:00-13:00</div>
+              </td>
+              <td class="cell" data-resource="ww" data-date="2026-12-22" data-name="王五(003)"><div class="cell-text">14:00-22:00</div></td>
+              <td class="cell" data-resource="ww" data-date="2026-12-23" data-name="王五(003)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="ww" data-date="2026-12-24" data-name="王五(003)"><div class="cell-text">14:00-22:00</div></td>
+              <td class="cell" data-resource="ww" data-date="2026-12-25" data-name="王五(003)"><div class="cell-text">14:00-22:00</div></td>
+              <td class="cell" data-resource="ww" data-date="2026-12-26" data-name="王五(003)"><div class="cell-text">09:00-13:00</div></td>
+            </tr>
+            <tr data-row="zhaol">
+              <td class="check"><input type="checkbox" aria-label="Select 赵六" /></td>
+              <td class="person-col"><div class="person"><span class="avatar">赵</span><div><div class="pname">赵六</div><div class="pno">006</div></div></div></td>
+              <td class="cell" data-resource="zhaol" data-date="2026-12-20" data-name="赵六(006)"><div class="cell-text">10:00-19:00</div></td>
+              <td class="cell" data-resource="zhaol" data-date="2026-12-21" data-name="赵六(006)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="zhaol" data-date="2026-12-22" data-name="赵六(006)"><div class="cell-text">09:00-17:30</div></td>
+              <td class="cell" data-resource="zhaol" data-date="2026-12-23" data-name="赵六(006)"><div class="cell-text">09:00-17:30</div></td>
+              <td class="cell" data-resource="zhaol" data-date="2026-12-24" data-name="赵六(006)"><div class="cell-text">10:00-19:00</div></td>
+              <td class="cell" data-resource="zhaol" data-date="2026-12-25" data-name="赵六(006)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="zhaol" data-date="2026-12-26" data-name="赵六(006)"><div class="cell-text">10:00-19:00</div></td>
+            </tr>
+            <tr data-row="sunq">
+              <td class="check"><input type="checkbox" aria-label="Select 孙七" /></td>
+              <td class="person-col"><div class="person"><span class="avatar">孙</span><div><div class="pname">孙七</div><div class="pno">007</div></div></div></td>
+              <td class="cell" data-resource="sunq" data-date="2026-12-20" data-name="孙七(007)"><div class="cell-text">08:00-16:00</div></td>
+              <td class="cell" data-resource="sunq" data-date="2026-12-21" data-name="孙七(007)"><div class="cell-text">08:00-16:00</div></td>
+              <td class="cell" data-resource="sunq" data-date="2026-12-22" data-name="孙七(007)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="sunq" data-date="2026-12-23" data-name="孙七(007)"><div class="cell-text">08:00-16:00</div></td>
+              <td class="cell" data-resource="sunq" data-date="2026-12-24" data-name="孙七(007)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="sunq" data-date="2026-12-25" data-name="孙七(007)"><div class="cell-text">08:00-16:00</div></td>
+              <td class="cell" data-resource="sunq" data-date="2026-12-26" data-name="孙七(007)"><div class="cell-text">08:00-16:00</div></td>
+            </tr>
+            <tr data-row="zhoub">
+              <td class="check"><input type="checkbox" aria-label="Select 周八" /></td>
+              <td class="person-col"><div class="person"><span class="avatar">周</span><div><div class="pname">周八</div><div class="pno">008</div></div></div></td>
+              <td class="cell" data-resource="zhoub" data-date="2026-12-20" data-name="周八(008)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="zhoub" data-date="2026-12-21" data-name="周八(008)"><div class="cell-text">15:00-23:00</div></td>
+              <td class="cell" data-resource="zhoub" data-date="2026-12-22" data-name="周八(008)"><div class="cell-text">15:00-23:00</div></td>
+              <td class="cell" data-resource="zhoub" data-date="2026-12-23" data-name="周八(008)"><div class="cell-text">15:00-23:00</div></td>
+              <td class="cell" data-resource="zhoub" data-date="2026-12-24" data-name="周八(008)"><div class="cell-text">15:00-23:00</div></td>
+              <td class="cell" data-resource="zhoub" data-date="2026-12-25" data-name="周八(008)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="zhoub" data-date="2026-12-26" data-name="周八(008)"><div class="cell-text">15:00-23:00</div></td>
+            </tr>
+            <tr data-row="wuj">
+              <td class="check"><input type="checkbox" aria-label="Select 吴九" /></td>
+              <td class="person-col"><div class="person"><span class="avatar">吴</span><div><div class="pname">吴九</div><div class="pno">009</div></div></div></td>
+              <td class="cell" data-resource="wuj" data-date="2026-12-20" data-name="吴九(009)"><div class="cell-text">12:00-20:00</div></td>
+              <td class="cell" data-resource="wuj" data-date="2026-12-21" data-name="吴九(009)"><div class="cell-text">12:00-20:00</div></td>
+              <td class="cell" data-resource="wuj" data-date="2026-12-22" data-name="吴九(009)"><div class="cell-text">12:00-20:00</div></td>
+              <td class="cell" data-resource="wuj" data-date="2026-12-23" data-name="吴九(009)"><div class="cell-text">12:00-20:00</div></td>
+              <td class="cell" data-resource="wuj" data-date="2026-12-24" data-name="吴九(009)"><div class="cell-text">12:00-20:00</div></td>
+              <td class="cell" data-resource="wuj" data-date="2026-12-25" data-name="吴九(009)"><div class="cell-text">12:00-20:00</div></td>
+              <td class="cell" data-resource="wuj" data-date="2026-12-26" data-name="吴九(009)"><div class="off">OFF</div></td>
+            </tr>
+            <tr data-row="chensh">
+              <td class="check"><input type="checkbox" aria-label="Select 陈十" /></td>
+              <td class="person-col"><div class="person"><span class="avatar">陈</span><div><div class="pname">陈十</div><div class="pno">010</div></div></div></td>
+              <td class="cell" data-resource="chensh" data-date="2026-12-20" data-name="陈十(010)"><div class="cell-text">07:00-15:00</div></td>
+              <td class="cell" data-resource="chensh" data-date="2026-12-21" data-name="陈十(010)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="chensh" data-date="2026-12-22" data-name="陈十(010)"><div class="cell-text">07:00-15:00</div></td>
+              <td class="cell" data-resource="chensh" data-date="2026-12-23" data-name="陈十(010)"><div class="cell-text">07:00-15:00</div></td>
+              <td class="cell" data-resource="chensh" data-date="2026-12-24" data-name="陈十(010)"><div class="cell-text">07:00-15:00</div></td>
+              <td class="cell" data-resource="chensh" data-date="2026-12-25" data-name="陈十(010)"><div class="cell-text">07:00-15:00</div></td>
+              <td class="cell" data-resource="chensh" data-date="2026-12-26" data-name="陈十(010)"><div class="off">OFF</div></td>
+            </tr>
+            <tr data-row="zhengsh">
+              <td class="check"><input type="checkbox" aria-label="Select 郑十" /></td>
+              <td class="person-col"><div class="person"><span class="avatar">郑</span><div><div class="pname">郑十</div><div class="pno">011</div></div></div></td>
+              <td class="cell" data-resource="zhengsh" data-date="2026-12-20" data-name="郑十(011)"><div class="cell-text">09:00-18:00</div></td>
+              <td class="cell" data-resource="zhengsh" data-date="2026-12-21" data-name="郑十(011)"><div class="cell-text">09:00-18:00</div></td>
+              <td class="cell" data-resource="zhengsh" data-date="2026-12-22" data-name="郑十(011)"><div class="cell-text">09:00-18:00</div></td>
+              <td class="cell" data-resource="zhengsh" data-date="2026-12-23" data-name="郑十(011)"><div class="cell-text">09:00-18:00</div></td>
+              <td class="cell" data-resource="zhengsh" data-date="2026-12-24" data-name="郑十(011)"><div class="cell-text">09:00-18:00</div></td>
+              <td class="cell" data-resource="zhengsh" data-date="2026-12-25" data-name="郑十(011)"><div class="cell-text">09:00-18:00</div></td>
+              <td class="cell" data-resource="zhengsh" data-date="2026-12-26" data-name="郑十(011)"><div class="cell-text">09:00-18:00</div></td>
+            </tr>
+            <tr data-row="qiansy">
+              <td class="check"><input type="checkbox" aria-label="Select 钱十一" /></td>
+              <td class="person-col"><div class="person"><span class="avatar">钱</span><div><div class="pname">钱十一</div><div class="pno">012</div></div></div></td>
+              <td class="cell" data-resource="qiansy" data-date="2026-12-20" data-name="钱十一(012)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="qiansy" data-date="2026-12-21" data-name="钱十一(012)"><div class="cell-text">14:00-22:00</div></td>
+              <td class="cell" data-resource="qiansy" data-date="2026-12-22" data-name="钱十一(012)"><div class="cell-text">14:00-22:00</div></td>
+              <td class="cell" data-resource="qiansy" data-date="2026-12-23" data-name="钱十一(012)"><div class="cell-text">14:00-22:00</div></td>
+              <td class="cell" data-resource="qiansy" data-date="2026-12-24" data-name="钱十一(012)"><div class="cell-text">14:00-22:00</div></td>
+              <td class="cell" data-resource="qiansy" data-date="2026-12-25" data-name="钱十一(012)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="qiansy" data-date="2026-12-26" data-name="钱十一(012)"><div class="cell-text">14:00-22:00</div></td>
+            </tr>
+            <tr data-row="xushs">
+              <td class="check"><input type="checkbox" aria-label="Select 许十三" /></td>
+              <td class="person-col"><div class="person"><span class="avatar">许</span><div><div class="pname">许十三</div><div class="pno">013</div></div></div></td>
+              <td class="cell" data-resource="xushs" data-date="2026-12-20" data-name="许十三(013)"><div class="cell-text">08:00-17:00</div></td>
+              <td class="cell" data-resource="xushs" data-date="2026-12-21" data-name="许十三(013)"><div class="cell-text">08:00-17:00</div></td>
+              <td class="cell" data-resource="xushs" data-date="2026-12-22" data-name="许十三(013)"><div class="cell-text">08:00-17:00</div></td>
+              <td class="cell" data-resource="xushs" data-date="2026-12-23" data-name="许十三(013)"><div class="cell-text">08:00-17:00</div></td>
+              <td class="cell" data-resource="xushs" data-date="2026-12-24" data-name="许十三(013)"><div class="cell-text">08:00-17:00</div></td>
+              <td class="cell" data-resource="xushs" data-date="2026-12-25" data-name="许十三(013)"><div class="cell-text">08:00-17:00</div></td>
+              <td class="cell" data-resource="xushs" data-date="2026-12-26" data-name="许十三(013)"><div class="off">OFF</div></td>
+            </tr>
+            <tr data-row="fengss">
+              <td class="check"><input type="checkbox" aria-label="Select 冯十四" /></td>
+              <td class="person-col"><div class="person"><span class="avatar">冯</span><div><div class="pname">冯十四</div><div class="pno">014</div></div></div></td>
+              <td class="cell" data-resource="fengss" data-date="2026-12-20" data-name="冯十四(014)"><div class="cell-text">11:00-19:00</div></td>
+              <td class="cell" data-resource="fengss" data-date="2026-12-21" data-name="冯十四(014)"><div class="cell-text">11:00-19:00</div></td>
+              <td class="cell" data-resource="fengss" data-date="2026-12-22" data-name="冯十四(014)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="fengss" data-date="2026-12-23" data-name="冯十四(014)"><div class="cell-text">11:00-19:00</div></td>
+              <td class="cell" data-resource="fengss" data-date="2026-12-24" data-name="冯十四(014)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="fengss" data-date="2026-12-25" data-name="冯十四(014)"><div class="cell-text">11:00-19:00</div></td>
+              <td class="cell" data-resource="fengss" data-date="2026-12-26" data-name="冯十四(014)"><div class="cell-text">11:00-19:00</div></td>
+            </tr>
+            <tr data-row="hesw">
+              <td class="check"><input type="checkbox" aria-label="Select 何十五" /></td>
+              <td class="person-col"><div class="person"><span class="avatar">何</span><div><div class="pname">何十五</div><div class="pno">015</div></div></div></td>
+              <td class="cell" data-resource="hesw" data-date="2026-12-20" data-name="何十五(015)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="hesw" data-date="2026-12-21" data-name="何十五(015)"><div class="cell-text">10:00-18:00</div></td>
+              <td class="cell" data-resource="hesw" data-date="2026-12-22" data-name="何十五(015)"><div class="cell-text">10:00-18:00</div></td>
+              <td class="cell" data-resource="hesw" data-date="2026-12-23" data-name="何十五(015)"><div class="cell-text">10:00-18:00</div></td>
+              <td class="cell" data-resource="hesw" data-date="2026-12-24" data-name="何十五(015)"><div class="cell-text">10:00-18:00</div></td>
+              <td class="cell" data-resource="hesw" data-date="2026-12-25" data-name="何十五(015)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="hesw" data-date="2026-12-26" data-name="何十五(015)"><div class="cell-text">10:00-18:00</div></td>
+            </tr>
+            <tr data-row="lvsl">
+              <td class="check"><input type="checkbox" aria-label="Select 吕十六" /></td>
+              <td class="person-col"><div class="person"><span class="avatar">吕</span><div><div class="pname">吕十六</div><div class="pno">016</div></div></div></td>
+              <td class="cell" data-resource="lvsl" data-date="2026-12-20" data-name="吕十六(016)"><div class="cell-text">09:00-13:00</div></td>
+              <td class="cell" data-resource="lvsl" data-date="2026-12-21" data-name="吕十六(016)"><div class="cell-text">14:00-22:00</div></td>
+              <td class="cell" data-resource="lvsl" data-date="2026-12-22" data-name="吕十六(016)"><div class="off">OFF</div></td>
+              <td class="cell" data-resource="lvsl" data-date="2026-12-23" data-name="吕十六(016)"><div class="cell-text">14:00-22:00</div></td>
+              <td class="cell" data-resource="lvsl" data-date="2026-12-24" data-name="吕十六(016)"><div class="cell-text">09:00-13:00</div></td>
+              <td class="cell" data-resource="lvsl" data-date="2026-12-25" data-name="吕十六(016)"><div class="cell-text">14:00-22:00</div></td>
+              <td class="cell" data-resource="lvsl" data-date="2026-12-26" data-name="吕十六(016)"><div class="off">OFF</div></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Gantt -->
+    <div class="grid-card hidden" id="view-gantt">
+      <div class="grid-scroll">
+        <div class="gantt">
+          <div class="g-head">
+            <div class="label">Personnel / Time</div>
+            <div class="ticks"><span>08</span><span>09</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span><span>15</span><span>16</span><span>17</span><span>18</span><span>19</span><span>20</span></div>
+          </div>
+          <div class="g-row" data-resource="zs" data-date="2026-12-20" data-name="张三(001)">
+            <div class="person-col"><div class="person"><span class="avatar">张</span><div><div class="pname">张三</div><div class="pno">001</div></div></div></div>
+            <div class="track">
+              <div class="bar leave" style="left:0%;width:79.2%;">Leave 08:00-17:30</div>
+            </div>
+          </div>
+          <div class="g-row" data-resource="ls" data-date="2026-12-20" data-name="李四(002)">
+            <div class="person-col"><div class="person"><span class="avatar">李</span><div><div class="pname">李四</div><div class="pno">002</div></div></div></div>
+            <div class="track"><div class="bar shift" style="left:8.3%;width:75%;">09:00-18:00</div></div>
+          </div>
+          <div class="g-row" data-resource="ww" data-date="2026-12-21" data-name="王五(003)">
+            <div class="person-col"><div class="person"><span class="avatar">王</span><div><div class="pname">王五</div><div class="pno">003</div></div></div></div>
+            <div class="track">
+              <div class="bar leave" style="left:8.3%;width:33.3%;">Leave 09:00-13:00</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom panel -->
+    <div class="panel" id="panel">
+      <div class="resizer" title="Drag to resize"></div>
+      <div class="panel-head">
+        <div class="tabs" id="tabs">
+          <button class="tab" data-tab="stats">Statistics</button>
+          <button class="tab" data-tab="kpi">KPI</button>
+          <button class="tab" data-tab="audit" id="audit-tab">Audit</button>
+          <button class="tab on" data-tab="open" id="open-tab">Open Shift <span class="badge" id="tab-count">1</span></button>
+        </div>
+        <button class="collapse" id="collapse-panel" title="Collapse" aria-label="Collapse">⌄</button>
+      </div>
+      <div class="panel-body" id="panel-body">
+        <div class="table-tools">
+          <span class="scope-count">1 open in your scope</span>
+          <div class="tools-right">
+            <div class="search-box">
+              <input id="open-shift-search" type="search" placeholder="Search personnel name or no." aria-label="Search personnel name or no." />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+            </div>
+            <button class="tool-btn" id="data-filter-btn" title="Data Filter" aria-label="Data Filter">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 4h18l-7 8v6l-4 2v-8L3 4z"/></svg>
+              <span class="dot"></span>
+            </button>
+            <button class="tool-btn" id="fields-btn" title="Display Fields" aria-label="Display Fields">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a7 7 0 0 0-1.7-1L14.5 3h-5l-.4 2.6a7 7 0 0 0-1.7 1l-2.3-1-2 3.4 2 1.5a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 1.7 1l.4 2.6h5l.4-2.6a7 7 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5a7 7 0 0 0 .1-1z"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="qtable">
+            <colgroup>
+              <col style="width:28px"><col style="width:100px"><col style="width:160px">
+              <col style="width:120px"><col style="width:90px"><col style="width:90px"><col style="width:100px">
+              <col><col style="width:100px"><col style="width:100px"><col style="width:80px">
+              <col style="width:160px"><col style="width:90px"><col style="width:90px">
+              <col style="width:140px"><col style="width:150px"><col style="width:150px"><col style="width:80px"><col style="width:72px">
+            </colgroup>
+            <thead>
+              <tr>
+                <th></th>
+                <th class="sortable" data-sort="date" aria-sort="none">Shift Date <span class="sort-ind"><i class="up"></i><i class="down"></i></span></th>
+                <th class="sortable" data-sort="start" aria-sort="none">Open Shift <span class="sort-ind"><i class="up"></i><i class="down"></i></span></th>
+                <th>Segment Type</th><th>Start Time</th><th>End Time</th><th>Duration (h)</th>
+                <th>Working Path</th><th>Cost Center</th><th>WBS Code</th><th>Job Level</th>
+                <th>Comment</th><th>Lock Edit</th><th>Lock Swap</th>
+                <th>Source Personnel</th>
+                <th>Source Schedule Group</th>
+                <th>Generated Time</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="queue-body">
+              <tr class="group-start" data-group="zs" data-id="zs" data-date="2026-12-20" data-name="张三(001)" data-label="13:00-17:30" draggable="true">
+                <td class="drag-col" rowspan="3"><span class="drag-handle" title="Drag to assign" aria-label="Drag to assign"><svg viewBox="0 0 16 16" fill="currentColor"><circle cx="6" cy="3" r="1"/><circle cx="10" cy="3" r="1"/><circle cx="6" cy="8" r="1"/><circle cx="10" cy="8" r="1"/><circle cx="6" cy="13" r="1"/><circle cx="10" cy="13" r="1"/></svg></span></td>
+                <td class="parent-cell" rowspan="3">2026-12-20</td>
+                <td class="parent-cell" rowspan="3"><div class="when"><b>13:00-17:30(4.50h)</b></div></td>
+                <td><span class="seg regular">Regular Shift</span></td>
+                <td>13:00</td><td>15:00</td><td>2.00</td>
+                <td title="F&amp;B / A / FOH">F&amp;B / A / FOH</td><td>CC-101</td><td>WBS-2001</td><td>L2</td>
+                <td class="comment-cell" title="Peak lunch cover">Peak lunch cover</td>
+                <td>Yes</td><td>No</td>
+                <td class="parent-cell" rowspan="3">张三(001)</td>
+                <td class="parent-cell" rowspan="3">F&amp;B / A</td>
+                <td class="parent-cell" rowspan="3">2026-12-18 09:12:44</td>
+                <td class="parent-cell status-cell" rowspan="3"><span class="tag open">Open</span></td>
+                <td class="parent-cell action-cell" rowspan="3"><div class="action-menu"><button class="action-trigger" type="button" aria-label="Actions">⋮</button><div class="action-popover"><div class="actions"><button class="link" data-assign="zs">Assign</button><button class="link" data-bid="zs">To Bidding</button><button class="link danger" data-delete="zs">Delete</button></div></div></div></td>
+              </tr>
+              <tr class="child" data-group="zs">
+                <td><span class="seg break">Meal Break</span></td>
+                <td>15:00</td><td>15:30</td><td>0.50</td>
+                <td title="F&amp;B / A / Staff Meal">F&amp;B / A / Staff Meal</td><td>CC-101</td><td>WBS-2001</td><td>L2</td>
+                <td class="comment-cell" title=""><span class="muted">-</span></td>
+                <td>No</td><td>No</td>
+              </tr>
+              <tr class="child" data-group="zs">
+                <td><span class="seg regular">Regular Shift</span></td>
+                <td>15:30</td><td>17:30</td><td>2.00</td>
+                <td title="F&amp;B / A / FOH">F&amp;B / A / FOH</td><td>CC-101</td><td>WBS-2001</td><td>L2</td>
+                <td class="comment-cell" title=""><span class="muted">-</span></td>
+                <td>Yes</td><td>Yes</td>
+              </tr>
+              <tr class="group-start" data-group="ww" data-id="ww" data-date="2026-12-21" data-name="王五(003)" data-label="09:00-13:00" draggable="false">
+                <td class="drag-col" rowspan="3"></td>
+                <td class="parent-cell" rowspan="3">2026-12-21</td>
+                <td class="parent-cell" rowspan="3"><div class="when"><b>09:00-13:00(4.00h)</b></div></td>
+                <td><span class="seg regular">Regular Shift</span></td>
+                <td>09:00</td><td>11:00</td><td>2.00</td>
+                <td title="OD / C / Warehouse">OD / C / Warehouse</td><td></td><td></td><td></td>
+                <td class="comment-cell" title=""><span class="muted">-</span></td>
+                <td>No</td><td>No</td>
+                <td class="parent-cell" rowspan="3">王五(003)</td>
+                <td class="parent-cell" rowspan="3">OD / C</td>
+                <td class="parent-cell" rowspan="3">2026-12-18 09:12:44</td>
+                <td class="parent-cell status-cell" rowspan="3"><span class="tag bidding">Bidding</span></td>
+                <td class="parent-cell action-cell" rowspan="3"><div class="action-menu"><button class="action-trigger" type="button" aria-label="Actions">⋮</button><div class="action-popover"><div class="actions"><button class="link danger" data-delete="ww">Delete</button></div></div></div></td>
+              </tr>
+              <tr class="child" data-group="ww">
+                <td><span class="seg break">Short Break</span></td>
+                <td>11:00</td><td>11:15</td><td>0.25</td>
+                <td title="OD / C / Warehouse">OD / C / Warehouse</td><td></td><td></td><td></td>
+                <td class="comment-cell" title=""><span class="muted">-</span></td>
+                <td>No</td><td>No</td>
+              </tr>
+              <tr class="child" data-group="ww">
+                <td><span class="seg regular">Regular Shift</span></td>
+                <td>11:15</td><td>13:00</td><td>1.75</td>
+                <td title="OD / C / Warehouse">OD / C / Warehouse</td><td></td><td></td><td></td>
+                <td class="comment-cell" title="Training cover">Training cover</td>
+                <td>Yes</td><td>No</td>
+              </tr>
+              <tr class="group-start" data-group="ls" data-id="ls" data-date="2026-12-23" data-name="李四(002)" data-label="09:00-13:00" draggable="false">
+                <td class="drag-col" rowspan="1"></td>
+                <td class="parent-cell" rowspan="1">2026-12-23</td>
+                <td class="parent-cell" rowspan="1"><div class="when"><b>09:00-13:00(4.00h)</b></div></td>
+                <td><span class="seg regular">Regular Shift</span></td>
+                <td>09:00</td><td>13:00</td><td>4.00</td>
+                <td title="F&amp;B / A / Banquet">F&amp;B / A / Banquet</td><td>CC-301</td><td>WBS-9001</td><td>L4</td>
+                <td class="comment-cell" title="Assigned to 孙七(007)">Assigned to 孙七(007)</td>
+                <td>No</td><td>No</td>
+                <td class="parent-cell" rowspan="1">李四(002)</td>
+                <td class="parent-cell" rowspan="1">F&amp;B / A</td>
+                <td class="parent-cell" rowspan="1">2026-12-18 09:12:44</td>
+                <td class="parent-cell status-cell" rowspan="1"><span class="tag assigned">Assigned</span></td>
+                <td class="parent-cell action-cell" rowspan="1"><span class="muted">-</span></td>
+              </tr>
+              <tr class="group-start" data-group="zl" data-id="zl" data-date="2026-12-19" data-name="赵六(006)" data-label="18:00-22:00" draggable="false">
+                <td class="drag-col" rowspan="3"></td>
+                <td class="parent-cell" rowspan="3">2026-12-19</td>
+                <td class="parent-cell" rowspan="3"><div class="when"><b>18:00-22:00(4.00h)</b></div></td>
+                <td><span class="seg regular">Regular Shift</span></td>
+                <td>18:00</td><td>20:00</td><td>2.00</td>
+                <td title="F&amp;B / B / Banquet">F&amp;B / B / Banquet</td><td>CC-102</td><td>WBS-2200</td><td>L3</td>
+                <td class="comment-cell" title="Event setup">Event setup</td>
+                <td>No</td><td>No</td>
+                <td class="parent-cell" rowspan="3">赵六(006)</td>
+                <td class="parent-cell" rowspan="3">F&amp;B / B</td>
+                <td class="parent-cell" rowspan="3">2026-12-18 09:12:44</td>
+                <td class="parent-cell status-cell" rowspan="3"><span class="tag expired">Expired</span></td>
+                <td class="parent-cell action-cell" rowspan="3"><div class="action-menu"><button class="action-trigger" type="button" aria-label="Actions">⋮</button><div class="action-popover"><div class="actions"><button class="link danger" data-delete="zl">Delete</button></div></div></div></td>
+              </tr>
+              <tr class="child" data-group="zl">
+                <td><span class="seg break">Meal Break</span></td>
+                <td>20:00</td><td>20:30</td><td>0.50</td>
+                <td title="F&amp;B / B / Staff Meal">F&amp;B / B / Staff Meal</td><td>CC-102</td><td>WBS-2200</td><td>L3</td>
+                <td class="comment-cell" title=""><span class="muted">-</span></td>
+                <td>No</td><td>No</td>
+              </tr>
+              <tr class="child" data-group="zl">
+                <td><span class="seg regular">Regular Shift</span></td>
+                <td>20:30</td><td>22:00</td><td>1.50</td>
+                <td title="F&amp;B / B / Banquet">F&amp;B / B / Banquet</td><td>CC-102</td><td>WBS-2200</td><td>L3</td>
+                <td class="comment-cell" title=""><span class="muted">-</span></td>
+                <td>No</td><td>Yes</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="h-scroll" id="h-scroll" title="Scroll horizontally"><div class="h-thumb" id="h-thumb"></div></div>
+        <div class="pager"><span>Showing 1-4 of 4 open shifts</span><span>20 / page &nbsp; Go to 1</span></div>
+      </div>
+      <div id="other-pane" class="hidden" style="padding:28px 16px;color:#6f7485;font-size:13px;">
+        Statistics / KPI / Audit panel (existing). The Open Shift tab is the focus of this concept.
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Assign modal -->
+<div class="mask" id="assign-mask">
+  <div class="modal assign-wide" role="dialog" aria-modal="true" aria-labelledby="assign-title">
+    <div class="modal-head"><h3 id="assign-title">Assign Open Shift</h3><button type="button" aria-label="Close" onclick="closeAssign()">×</button></div>
+    <div class="modal-body">
+      <section class="form-section">
+        <div class="section-title">Open Shift Information</div>
+        <div class="section-body">
+      <div class="assign-row summary-row">
+        <div class="assign-label">Shift Date：</div>
+        <div class="assign-content"><div class="readonly-value" id="m-date">2026-12-20</div></div>
+      </div>
+      <div class="assign-row summary-row">
+        <div class="assign-label">Shift：</div>
+        <div class="assign-content"><div class="readonly-value" id="m-time">13:00-17:30</div></div>
+      </div>
+      <div class="assign-row summary-row">
+        <div class="assign-label">Source Personnel：</div>
+        <div class="assign-content"><div class="readonly-value" id="m-source">张三(001)</div></div>
+      </div>
+      <div class="assign-row summary-row">
+        <div class="assign-label">Source Schedule Group：</div>
+        <div class="assign-content"><div class="readonly-value" id="m-group">F&amp;B / A</div></div>
+      </div>
+      <div class="assign-row summary-row">
+        <div class="assign-label">Generated Time：</div>
+        <div class="assign-content"><div class="readonly-value" id="m-generated">2026-12-18 09:12:44</div></div>
+      </div>
+      <div class="assign-row summary-row">
+        <div class="assign-label">Status：</div>
+        <div class="assign-content"><span class="tag open" id="m-status">Open</span></div>
+      </div>
+
+      <div class="assign-row table-row">
+        <div class="assign-label">Open Shift Segments：</div>
+        <div class="assign-content">
+          <div class="assign-table-wrap">
+            <table class="assign-table">
+              <colgroup>
+                <col style="width:64px"><col style="width:120px"><col style="width:150px"><col style="width:120px">
+                <col><col style="width:100px"><col style="width:90px"><col style="width:80px"><col style="width:140px"><col style="width:80px"><col style="width:80px">
+              </colgroup>
+              <thead><tr>
+                <th style="width:64px;">No.</th><th>Segment Type</th><th>Segment Period</th><th class="num">Duration (h)</th>
+                <th>Working Path</th><th>Cost Center</th><th>WBS Code</th><th>Job Level</th><th>Comment</th><th>Lock Edit</th><th>Lock Swap</th>
+              </tr></thead>
+              <tbody id="m-segments"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+        </div>
+      </section>
+
+      <section class="form-section" id="assign-info-section">
+        <div class="section-title">Assign Information</div>
+        <div class="section-body">
+      <div class="assign-row candidate-row">
+        <label class="assign-label" for="candidate"><span class="req">*</span>Replacement Personnel：</label>
+        <div class="assign-content">
+          <select id="candidate">
+            <option value="">Search name or personnel no.</option>
+            <option>李四(002)</option>
+            <option>孙七(007)</option>
+            <option>周八(008)</option>
+            <option>吴九(009)</option>
+            <option>王五(003)</option>
+            <option>陈十(010)</option>
+            <option>郑十(011)</option>
+            <option>钱十一(012)</option>
+            <option>许十三(013)</option>
+          </select>
+          <div class="assign-result neutral" id="assign-result">
+            <div class="result-main"><b id="result-title">Select a replacement</b><span id="result-desc">Schedule and conflict checks will appear here.</span></div>
+            <div class="reason-chips" id="reason-chips"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="existing-group" class="hidden">
+        <div class="assign-row" id="existing-row">
+          <div class="assign-label">Existing Schedule on Shift Date：</div>
+          <div class="assign-content">
+            <div class="existing-head"><div id="e-summary" class="existing-summary">-</div></div>
+          </div>
+        </div>
+
+        <div class="assign-row table-row" id="segment-row">
+          <div class="assign-label">Segment Details：</div>
+          <div class="assign-content">
+            <div id="e-empty" class="assign-empty">Select a replacement to view the existing schedule.</div>
+            <div class="assign-table-wrap hidden" id="existing-wrap">
+              <table class="assign-table">
+                <colgroup>
+                  <col style="width:64px"><col style="width:120px"><col style="width:150px"><col style="width:120px">
+                  <col><col style="width:100px"><col style="width:90px"><col style="width:80px"><col style="width:140px"><col style="width:80px"><col style="width:80px">
+                </colgroup>
+                <thead><tr>
+                  <th style="width:64px;">No.</th><th>Segment Type</th><th>Segment Period</th><th class="num">Duration (h)</th>
+                  <th>Working Path</th><th>Cost Center</th><th>WBS Code</th><th>Job Level</th><th>Comment</th><th>Lock Edit</th><th>Lock Swap</th>
+                </tr></thead>
+                <tbody id="e-segments"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="assign-row table-row" id="unavailable-row">
+          <div class="assign-label">Unavailable Period：</div>
+          <div class="assign-content">
+            <div class="assign-table-wrap">
+              <table class="assign-table compact">
+                <colgroup><col style="width:64px"><col style="width:150px"><col><col style="width:120px"><col></colgroup>
+                <thead><tr><th>No.</th><th>Start Time</th><th>End Time</th><th class="num">Duration (h)</th><th>Lock Edit</th></tr></thead>
+                <tbody id="u-segments"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="assign-row" id="rule-row">
+          <div class="assign-label">Schedule Rule Group：</div>
+          <div class="assign-content">
+            <div class="rule-line"><button class="rule-value" id="e-rule" type="button" onclick="openRuleDetails()" disabled>-</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="assign-row hidden" id="merged-row">
+        <div class="assign-label">Merged Schedule：</div>
+        <div class="assign-content">
+          <div class="merged-head">
+            <div class="existing-summary" id="merged-summary">-</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="assign-row table-row hidden" id="merged-table-row">
+        <div class="assign-label">Merged Schedule Segment Details：</div>
+        <div class="assign-content">
+          <div class="assign-table-wrap">
+            <table class="assign-table">
+              <colgroup>
+                <col style="width:64px"><col style="width:110px"><col style="width:120px"><col style="width:150px"><col style="width:120px">
+                <col><col style="width:100px"><col style="width:90px"><col style="width:80px"><col style="width:140px"><col style="width:80px"><col style="width:80px">
+              </colgroup>
+              <thead><tr>
+                <th style="width:64px;">No.</th><th>Source</th><th>Segment Type</th><th>Segment Period</th><th class="num">Duration (h)</th>
+                <th>Working Path</th><th>Cost Center</th><th>WBS Code</th><th>Job Level</th><th>Comment</th><th>Lock Edit</th><th>Lock Swap</th>
+              </tr></thead>
+              <tbody id="merged-segments"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+        </div>
+      </section>
+    </div>
+    <div class="modal-foot"><button class="btn default" onclick="closeAssign()">Cancel</button><button class="btn primary" id="assign-save" onclick="confirmAssign()" disabled>Save</button></div>
+  </div>
+</div>
+
+<!-- Schedule Rule Group details -->
+<div class="mask" id="rule-mask">
+  <div class="modal rule-modal" role="dialog" aria-modal="true" aria-labelledby="rule-title">
+    <div class="modal-head"><h3 id="rule-title">Schedule Rule Group</h3><button type="button" aria-label="Close" onclick="closeRuleDetails()">×</button></div>
+    <div class="modal-body rule-body">
+      <table class="rule-table">
+        <tr><th>Rule Group</th><td id="rule-modal-group">Standard F&amp;B</td></tr>
+        <tr><th>Work Rule</th><td>Standard</td></tr>
+        <tr><th>Meal Break</th><td>30 min after 5 hours</td></tr>
+        <tr><th>Max Daily Hours</th><td>8.00 h</td></tr>
+        <tr><th>Min Rest Between Shifts</th><td>11.00 h</td></tr>
+        <tr><th>Effective Date</th><td>2026-01-01</td></tr>
+      </table>
+    </div>
+    <div class="modal-foot"><button class="btn default" onclick="closeRuleDetails()">Close</button></div>
+  </div>
+</div>
+
+<!-- To Bidding modal: New Single Shift -->
+<div class="mask" id="bidding-mask">
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="bidding-title">
+    <div class="modal-head">
+      <h3 id="bidding-title">New Single Shift</h3>
+      <button type="button" aria-label="Close" onclick="closeBidding()">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="bidding-note">Created from Open Shift. The linked record will be marked as Bidding.</div>
+
+      <div class="form-row">
+        <label>Bidding Shift：</label>
+        <div class="control">
+          <div class="bidding-pair">
+            <select aria-label="Folder" disabled><option value="" selected>Select folder</option></select>
+            <select aria-label="Bidding Shift" disabled><option value="" selected>Select shift</option></select>
+          </div>
+                  </div>
+      </div>
+
+      <div class="form-row">
+        <label class="table-title">Shift Details：</label>
+        <div class="control">
+          <table class="bidding-seg-table">
+            <colgroup><col style="width:64px"><col style="width:150px"><col style="width:160px"><col style="width:120px"><col></colgroup>
+            <thead><tr><th>No.</th><th>Segment Type</th><th>Segment Period</th><th class="num">Duration (h)</th><th>Working Path</th></tr></thead>
+            <tbody id="b-segments"></tbody>
+          </table>
+                  </div>
+      </div>
+
+      <div class="form-section">
+        <div class="form-row">
+          <label>Shift Assignment Date：</label>
+          <div class="control">
+            <input type="text" id="b-shift-date" value="2026-12-20 - 2026-12-20" disabled aria-label="Shift Assignment Date" style="max-width:320px;" />
+                      </div>
+        </div>
+      </div>
+
+      <div class="form-section">
+        <div class="form-row">
+          <label>Shift Quota：</label>
+          <div class="control">
+            <div class="inline">
+              <input type="text" value="1" disabled aria-label="Shift Quota" style="width:120px;" />
+              <span>/day</span>
+            </div>
+                      </div>
+        </div>
+        <div class="form-row">
+          <label class="table-title">Eligible Schedule Group：</label>
+          <div class="control">
+            <div class="schedule-group-editor">
+              <table class="sg-table">
+                <colgroup><col style="width:64px"><col><col><col style="width:72px"></colgroup>
+                <thead><tr><th>No.</th><th><span class="sg-req">*</span>Folder</th><th><span class="sg-req">*</span>Schedule Group</th><th>Action</th></tr></thead>
+                <tbody id="b-groups-body">
+                  <tr>
+                    <td>1</td>
+                    <td><select class="b-folder" aria-label="Folder"><option value="F&amp;B">F&amp;B</option><option value="OD">OD</option></select></td>
+                    <td><select class="b-group" aria-label="Schedule Group"><option value="A">A</option><option value="B">B</option><option value="C">C</option></select></td>
+                    <td><button class="sg-action" type="button" title="Delete" aria-label="Delete">⋮</button></td>
+                  </tr>
+                </tbody>
+              </table>
+              <button class="sg-add" type="button" id="b-add-group">+ Add</button>
+            </div>
+                      </div>
+        </div>
+      </div>
+
+      <div class="form-section">
+        <div class="form-row">
+          <label>Shift Quota Scope：</label>
+          <div class="control">
+            <label class="radio-line"><input type="radio" name="quotaScope" checked disabled /> All Schedule Groups</label>
+            <label class="radio-line"><input type="radio" name="quotaScope" disabled /> Each Schedule Group</label>
+                      </div>
+        </div>
+        <div class="form-row">
+          <label>Shift Swapping：</label>
+          <div class="control">
+            <div class="inline">
+              <label class="switch"><input id="b-swap" type="checkbox" aria-label="Shift Swapping" /><span></span></label>
+              <span id="b-swap-label">No</span>
+            </div>
+                      </div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn default" onclick="closeBidding()">Cancel</button>
+      <button class="btn primary" onclick="confirmBidding()">Submit</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- Data Filter modal -->
+<div class="mask" id="filter-mask">
+  <div class="modal filter-modal" role="dialog" aria-modal="true" aria-labelledby="filter-title">
+    <div class="modal-head"><h3 id="filter-title">Data Filter</h3><button type="button" aria-label="Close" onclick="closeFilter()">×</button></div>
+    <div class="modal-body">
+      <div class="filter-row">
+        <label>Shift Date</label>
+        <div class="filter-control">
+          <select class="op" id="fs-date-op" aria-label="Shift Date Operator">
+            <option value="gte">≥</option><option value="lte">≤</option><option value="eq">=</option><option value="between">Between</option>
+          </select>
+          <input class="date" id="fs-date-time" type="text" placeholder="YYYY-MM-DD" aria-label="Shift Date" />
+          <span class="sep hidden" id="fs-date-sep">~</span>
+          <input class="date hidden" id="fs-date-time2" type="text" placeholder="YYYY-MM-DD" aria-label="Shift Date To" />
+        </div>
+      </div>
+
+      <div class="filter-row">
+        <label>Shift Start Time</label>
+        <div class="filter-control">
+          <select class="op" id="fs-start-op" aria-label="Shift Start Time Operator">
+            <option value="gte">≥</option><option value="lte">≤</option><option value="eq">=</option><option value="between">Between</option>
+          </select>
+          <input class="time" id="fs-start-time" type="text" placeholder="HH:mm" aria-label="Shift Start Time" />
+          <span class="sep hidden" id="fs-start-sep">~</span>
+          <input class="time hidden" id="fs-start-time2" type="text" placeholder="HH:mm" aria-label="Shift Start Time To" />
+        </div>
+      </div>
+
+      <div class="filter-row">
+        <label>Shift End Time</label>
+        <div class="filter-control">
+          <select class="op" id="fs-end-op" aria-label="Shift End Time Operator">
+            <option value="gte">≥</option><option value="lte">≤</option><option value="eq">=</option><option value="between">Between</option>
+          </select>
+          <input class="time" id="fs-end-time" type="text" placeholder="HH:mm" aria-label="Shift End Time" />
+          <span class="sep hidden" id="fs-end-sep">~</span>
+          <input class="time hidden" id="fs-end-time2" type="text" placeholder="HH:mm" aria-label="Shift End Time To" />
+        </div>
+      </div>
+
+      <div class="filter-row">
+        <label>Working Path</label>
+        <div class="filter-control">
+          <select class="grow" id="fs-path" aria-label="Working Path">
+            <option value="">All Working Paths</option>
+            <option>F&amp;B / A / FOH</option><option>F&amp;B / A / Banquet</option><option>OD / C / Warehouse</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="filter-row">
+        <label>Comment</label>
+        <div class="filter-control"><input class="grow" id="fs-comment" type="text" placeholder="Contains" aria-label="Comment" /></div>
+      </div>
+
+      <div class="filter-row">
+        <label>Source Personnel Name</label>
+        <div class="filter-control">
+          <div class="search-wrap">
+            <input id="fs-name" type="text" placeholder="Search name" aria-label="Source Personnel Name" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="filter-row">
+        <label>Source Personnel No.</label>
+        <div class="filter-control">
+          <div class="search-wrap">
+            <input id="fs-no" type="text" placeholder="Search personnel no." aria-label="Source Personnel No." />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="filter-row">
+        <label>Source Schedule Group</label>
+        <div class="filter-control">
+          <select class="op" id="fs-group-op" aria-label="Source Schedule Group Operator">
+            <option value="in">In</option><option value="notin">Not In</option>
+          </select>
+          <select class="grow" id="fs-folder" aria-label="Folder">
+            <option value="">All Folders</option><option value="F&amp;B">F&amp;B</option><option value="OD">OD</option>
+          </select>
+          <select class="grow" id="fs-group" aria-label="Schedule Group">
+            <option value="">All Schedule Groups</option><option value="A">A</option><option value="B">B</option><option value="C">C</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="filter-row">
+        <label>Generated Time</label>
+        <div class="filter-control">
+          <select class="op" id="fs-generated-op" aria-label="Generated Time Operator">
+            <option value="gte">≥</option><option value="lte">≤</option><option value="eq">=</option><option value="between">Between</option>
+          </select>
+          <input class="datetime" id="fs-generated-time" type="text" placeholder="YYYY-MM-DD HH:mm" aria-label="Generated Time" />
+          <span class="sep hidden" id="fs-generated-sep">~</span>
+          <input class="datetime hidden" id="fs-generated-time2" type="text" placeholder="YYYY-MM-DD HH:mm" aria-label="Generated Time To" />
+        </div>
+      </div>
+
+      <div class="filter-row">
+        <label>Status</label>
+        <div class="filter-control">
+          <select class="op" id="fs-status-op" aria-label="Status Operator">
+            <option value="in">In</option><option value="notin">Not In</option>
+          </select>
+          <div class="ms" id="fs-status-ms">
+            <button class="ms-trigger" type="button" id="fs-status-trigger" aria-haspopup="listbox" aria-expanded="false">
+              <span class="placeholder" id="fs-status-label">Select status</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+            <div class="ms-menu hidden" id="fs-status-menu" role="listbox" aria-multiselectable="true">
+              <label><input type="checkbox" name="fs-status" value="Open" />Open</label>
+              <label><input type="checkbox" name="fs-status" value="Bidding" />Bidding</label>
+              <label><input type="checkbox" name="fs-status" value="Assigned" />Assigned</label>
+              <label><input type="checkbox" name="fs-status" value="Expired" />Expired</label>
+              <label><input type="checkbox" name="fs-status" value="Cancelled" />Cancelled</label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="filter-foot">
+      <button class="link reset" type="button" onclick="resetFilter()">Clear Filter</button>
+      <div class="right"><button class="btn primary" onclick="applyFilter()">Filter</button></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+</div>
+
+<script>
+  const state = { view: 'calendar', activeTab: 'open', dragging: null, selected: null };
+
+  const views = { calendar: document.getElementById('view-calendar'), gantt: document.getElementById('view-gantt') };
+  const auditTab = document.getElementById('audit-tab');
+  const tabs = [...document.querySelectorAll('#tabs .tab')];
+
+  function setView(view) {
+    state.view = view;
+    Object.entries(views).forEach(([k, el]) => el.classList.toggle('hidden', k !== view));
+    document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('selected', b.dataset.view === view));
+    auditTab.classList.toggle('hidden', view !== 'calendar');
+    if (state.activeTab === 'audit' && view !== 'calendar') activateTab('open');
+  }
+
+  const panelBody = document.getElementById('panel-body');
+  const otherPane = document.getElementById('other-pane');
+  const collapseBtn = document.getElementById('collapse-panel');
+  const openShiftToggle = document.getElementById('toolbar-open-shift');
+
+  function panelExpanded() {
+    return !panelBody.classList.contains('hidden') || !otherPane.classList.contains('hidden');
+  }
+
+  function syncPanelToggle() {
+    const expanded = panelExpanded();
+    document.getElementById('panel').classList.toggle('collapsed', !expanded);
+    openShiftToggle.classList.toggle('selected', expanded);
+    openShiftToggle.setAttribute('aria-expanded', String(expanded));
+    openShiftToggle.title = expanded ? 'Collapse Open Shift' : 'Expand Open Shift';
+    collapseBtn.textContent = expanded ? '⌃' : '⌄';
+    collapseBtn.title = expanded ? 'Collapse' : 'Expand';
+  }
+
+  function activateTab(tab) {
+    state.activeTab = tab;
+    tabs.forEach(t => t.classList.toggle('on', t.dataset.tab === tab));
+    panelBody.classList.toggle('hidden', tab !== 'open');
+    otherPane.classList.toggle('hidden', tab === 'open');
+    syncPanelToggle();
+  }
+
+  function setPanelExpanded(expanded) {
+    if (expanded) {
+      activateTab(state.activeTab || 'open');
+    } else {
+      panelBody.classList.add('hidden');
+      otherPane.classList.add('hidden');
+      syncPanelToggle();
+    }
+  }
+
+  collapseBtn.addEventListener('click', () => setPanelExpanded(!panelExpanded()));
+
+  document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+  tabs.forEach(t => t.addEventListener('click', () => activateTab(t.dataset.tab)));
+
+  openShiftToggle.addEventListener('click', () => {
+    if (panelExpanded()) {
+      setPanelExpanded(false);
+    } else {
+      activateTab('open');
+    }
+  });
+
+  syncPanelToggle();
+
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(window.__toast);
+    window.__toast = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  function groupRows(id) {
+    return [...document.querySelectorAll(`#queue-body tr[data-group="${id}"]`)];
+  }
+
+  function selectRow(id) {
+    state.selected = id;
+    document.querySelectorAll('#queue-body tr').forEach(r => r.classList.toggle('sel', r.dataset.group === id));
+  }
+
+  document.querySelectorAll('#queue-body tr').forEach(row => {
+    const group = row.dataset.group;
+    row.addEventListener('mouseenter', () => groupRows(group).forEach(r => r.classList.add('group-hover')));
+    row.addEventListener('mouseleave', () => groupRows(group).forEach(r => r.classList.remove('group-hover')));
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      selectRow(group);
+    });
+  });
+
+  document.querySelectorAll('#queue-body tr.group-start').forEach(row => {
+    row.addEventListener('dragstart', (e) => {
+      if (row.getAttribute('draggable') !== 'true') { e.preventDefault(); return; }
+      state.dragging = { id: row.dataset.id, date: row.dataset.date, name: row.dataset.name, label: row.dataset.label };
+      groupRows(row.dataset.id).forEach(r => r.classList.add('dragging'));
+      e.dataTransfer.effectAllowed = 'copy';
+      e.dataTransfer.setData('application/x-open-shift', row.dataset.id);
+      e.dataTransfer.setData('application/x-open-shift-date', row.dataset.date);
+      e.dataTransfer.setData('application/x-open-shift-label', row.dataset.label);
+      const ghost = document.createElement('div');
+      ghost.textContent = `Open Shift ${row.dataset.label} · ${row.dataset.name}`;
+      ghost.style.cssText = 'position:fixed;top:-100px;left:-100px;padding:6px 10px;background:#fff;border:1px solid #6866cc;border-radius:2px;font:12px Montserrat,sans-serif;color:#282c3b;box-shadow:0 4px 10px rgba(0,0,0,.15);';
+      document.body.appendChild(ghost);
+      e.dataTransfer.setDragImage(ghost, 8, 8);
+      setTimeout(() => ghost.remove(), 0);
+    });
+    row.addEventListener('dragend', () => {
+      state.dragging = null;
+      groupRows(row.dataset.id).forEach(r => r.classList.remove('dragging'));
+      document.querySelectorAll('.drop-ok,.drop-bad').forEach(el => el.classList.remove('drop-ok', 'drop-bad'));
+    });
+  });
+
+  function bindDropTarget(el) {
+    el.addEventListener('dragover', (e) => {
+      if (!state.dragging) return;
+      e.preventDefault();
+      const ok = el.dataset.date === state.dragging.date && el.dataset.resource !== state.dragging.id;
+      el.classList.toggle('drop-ok', ok);
+      el.classList.toggle('drop-bad', !ok);
+      e.dataTransfer.dropEffect = ok ? 'copy' : 'none';
+    });
+    el.addEventListener('dragleave', () => el.classList.remove('drop-ok', 'drop-bad'));
+    el.addEventListener('drop', (e) => {
+      e.preventDefault();
+      el.classList.remove('drop-ok', 'drop-bad');
+      if (!state.dragging) return;
+      if (el.dataset.date !== state.dragging.date) { toast('请拖到开放班次所在日期。 / Drop on the open shift\'s shift date.'); return; }
+      if (el.dataset.resource === state.dragging.id) { toast('不能将班次分配给来源员工。 / The source employee cannot be the replacement.'); return; }
+      selectRow(state.dragging.id);
+      openAssign(state.dragging.id, el.dataset.name, el.dataset.resource, el.dataset.date);
+    });
+  }
+  document.querySelectorAll('.cell, .g-row').forEach(bindDropTarget);
+
+  document.querySelectorAll('[data-assign]').forEach(b => b.addEventListener('click', () => openAssign(b.dataset.assign)));
+  document.querySelectorAll('[data-bid]').forEach(b => b.addEventListener('click', () => openBidding(b.dataset.bid)));
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-delete]');
+    if (!btn) return;
+    e.stopPropagation();
+    openDeleteConfirm(btn);
+  });
+
+  const data = {
+    zs: { date: '2026-12-20', time: '13:00-17:30', source: '张三(001)', group: 'F&B / A', generated: '2026-12-18 09:12:44', status: 'Open', segments: [
+      { t: 'Regular Shift', s: '13:00', e: '15:00', d: '2.00', p: 'F&B / A / Front of House / Banquet Service', cc: 'CC-101', wbs: 'WBS-2001', lvl: 'L2', c: 'Peak lunch cover', el: true, sl: false },
+      { t: 'Meal Break', s: '15:00', e: '15:30', d: '0.50', p: 'F&B / A / Staff Meal', cc: 'CC-101', wbs: 'WBS-2001', lvl: 'L2', c: '', el: false, sl: false },
+      { t: 'Regular Shift', s: '15:30', e: '17:30', d: '2.00', p: 'F&B / A / FOH', cc: 'CC-101', wbs: 'WBS-2001', lvl: 'L2', c: '', el: true, sl: true }
+    ]},
+    ww: { date: '2026-12-21', time: '09:00-13:00', source: '王五(003)', group: 'OD / C', generated: '2026-12-18 09:12:44', status: 'Bidding', segments: [
+      { t: 'Regular Shift', s: '09:00', e: '11:00', d: '2.00', p: 'OD / C / Warehouse', cc: '', wbs: '', lvl: '', c: '', el: false, sl: false },
+      { t: 'Short Break', s: '11:00', e: '11:15', d: '0.25', p: 'OD / C / Warehouse', cc: '', wbs: '', lvl: '', c: '', el: false, sl: false },
+      { t: 'Regular Shift', s: '11:15', e: '13:00', d: '1.75', p: 'OD / C / Warehouse', cc: '', wbs: '', lvl: '', c: 'Training cover', el: true, sl: false }
+    ]},
+    ls: { date: '2026-12-23', time: '09:00-13:00', source: '李四(002)', group: 'F&B / A', generated: '2026-12-18 09:12:44', status: 'Assigned', segments: [
+      { t: 'Regular Shift', s: '09:00', e: '13:00', d: '4.00', p: 'F&B / A / Banquet', cc: 'CC-301', wbs: 'WBS-9001', lvl: 'L4', c: 'Assigned to 孙七(007)', el: false, sl: false }
+    ]},
+    zl: { date: '2026-12-19', time: '18:00-22:00', source: '赵六(006)', group: 'F&B / B', generated: '2026-12-18 09:12:44', status: 'Expired', segments: [
+      { t: 'Regular Shift', s: '18:00', e: '20:00', d: '2.00', p: 'F&B / B / Banquet', cc: 'CC-102', wbs: 'WBS-2200', lvl: 'L3', c: 'Event setup', el: false, sl: false },
+      { t: 'Meal Break', s: '20:00', e: '20:30', d: '0.50', p: 'F&B / B / Staff Meal', cc: 'CC-102', wbs: 'WBS-2200', lvl: 'L3', c: '', el: false, sl: false },
+      { t: 'Regular Shift', s: '20:30', e: '22:00', d: '1.50', p: 'F&B / B / Banquet', cc: 'CC-102', wbs: 'WBS-2200', lvl: 'L3', c: '', el: false, sl: true }
+    ]}
+  };
+
+  const existingSchedules = {
+    '李四(002)': {
+      shift: '09:00-18:00', conflict: true, ruleGroup: 'Standard F&B',
+      reasons: ['Time conflict 13:00-17:30', 'Lock Edit 12:30-18:00', 'Unavailable Period 12:00-14:00'],
+      unavailable: [
+        { s: '12:00', e: '13:00', d: '1.00', lock: true },
+        { s: '13:00', e: '14:00', d: '1.00', lock: false }
+      ],
+      segments: [
+        { t: 'Regular Shift', s: '09:00', e: '12:00', d: '3.00', p: 'F&B / A / FOH', cc: 'CC-101', wbs: 'WBS-2001', lvl: 'L2', c: '', el: false, sl: false },
+        { t: 'Meal Break', s: '12:00', e: '12:30', d: '0.50', p: 'F&B / A / Staff Meal', cc: 'CC-101', wbs: 'WBS-2001', lvl: 'L2', c: '', el: false, sl: false },
+        { t: 'Regular Shift', s: '12:30', e: '18:00', d: '5.50', p: 'F&B / A / FOH', cc: 'CC-101', wbs: 'WBS-2001', lvl: 'L2', c: 'Peak lunch', el: true, sl: false }
+      ]
+    },
+    '孙七(007)': null,
+    '陈十(010)': { shift: '-', pending: true, conflict: false, segments: [], unavailable: [] },
+    '郑十(011)': { shift: 'OFF', off: true, offLocked: true, conflict: false, ruleGroup: 'F&B Standard', segments: [], unavailable: [] },
+    '钱十一(012)': { shift: '06:00-08:00', started: true, conflict: false, ruleGroup: 'Standard F&B', unavailable: [], segments: [
+      { t: 'Regular Shift', s: '06:00', e: '08:00', d: '2.00', p: 'F&B / A / FOH', cc: 'CC-101', wbs: 'WBS-2001', lvl: 'L2', c: '', el: false, sl: false }
+    ] },
+    '许十三(013)': { shift: '11:00-12:30', conflict: true, reasons: ['Unavailable Period 13:00-13:30'], ruleGroup: 'Standard F&B', unavailable: [
+      { s: '13:00', e: '13:30', d: '0.50', lock: false }
+    ], segments: [
+      { t: 'Regular Shift', s: '11:00', e: '12:30', d: '1.50', p: 'F&B / A / FOH', cc: 'CC-101', wbs: 'WBS-2001', lvl: 'L2', c: '', el: false, sl: false }
+    ] },
+    '周八(008)': { shift: 'OFF', off: true, conflict: false, ruleGroup: 'F&B Standard', segments: [], unavailable: [] },
+    '王五(003)': { shift: 'OFF', off: true, conflict: false, ruleGroup: 'F&B Standard', segments: [], unavailable: [] },
+    '吴九(009)': {
+      shift: '07:00-10:00', conflict: false, ruleGroup: 'Standard F&B', unavailable: [],
+      segments: [
+        { t: 'Regular Shift', s: '07:00', e: '10:00', d: '3.00', p: 'F&B / A / FOH', cc: 'CC-101', wbs: 'WBS-2001', lvl: 'L2', c: '', el: false, sl: false }
+      ]
+    }
+  };
+
+  function segClass(t) {
+    return t === 'Pay Code' ? 'pay' : (t.indexOf('Break') >= 0 ? 'break' : 'regular');
+  }
+
+  function lockHtml(flag) {
+    return `<span class="lock-value">${flag ? 'Yes' : 'No'}</span>`;
+  }
+
+  function segmentRows(segments) {
+    return segments.map((seg, i) => `<tr>
+      <td>${i + 1}</td>
+      <td>${seg.t}</td>
+      <td>${seg.s}-${seg.e}</td><td class="num">${seg.d}</td>
+      <td class="path-cell" title="${seg.p}"><span>${seg.p || ''}</span></td><td>${seg.cc || ''}</td>
+      <td>${seg.wbs || ''}</td><td>${seg.lvl || ''}</td>
+      <td class="comment-cell" title="${seg.c}">${seg.c || '<span class="muted">-</span>'}</td>
+      <td>${lockHtml(seg.el)}</td><td>${lockHtml(seg.sl)}</td>
+    </tr>`).join('');
+  }
+
+  function combinedSummary(segments) {
+    const work = segments.filter(seg => seg.t === 'Regular Shift' || seg.t === 'Pay Code');
+    return work.length ? work.map(seg => `${seg.s}-${seg.e} (${seg.d}h)`).join(', ') : '-';
+  }
+
+  function unavailableRows(segments) {
+    return segments.map((seg, i) => `<tr>
+      <td>${i + 1}</td><td>${seg.s}</td><td>${seg.e}</td><td class="num">${seg.d}</td><td>${lockHtml(seg.lock)}</td>
+    </tr>`).join('');
+  }
+
+  function mergedSegmentRows(segments) {
+    return segments.map((seg, i) => `<tr>
+      <td>${i + 1}</td>
+      <td><span class="source-tag ${seg.source === 'Existing' ? 'existing' : ''}">${seg.source === 'Existing' ? 'Existing Shift' : 'Open Shift'}</span></td>
+      <td>${seg.t}</td>
+      <td>${seg.s}-${seg.e}</td><td class="num">${seg.d}</td>
+      <td class="path-cell" title="${seg.p}"><span>${seg.p || ''}</span></td><td>${seg.cc || ''}</td>
+      <td>${seg.wbs || ''}</td><td>${seg.lvl || ''}</td>
+      <td class="comment-cell" title="${seg.c}">${seg.c || '<span class="muted">-</span>'}</td>
+      <td>${lockHtml(seg.el)}</td><td>${lockHtml(seg.sl)}</td>
+    </tr>`).join('');
+  }
+
+  function openRuleDetails() {
+    const value = document.getElementById('e-rule').innerText.trim();
+    document.getElementById('rule-modal-group').textContent = value || 'Standard F&B';
+    document.getElementById('rule-mask').classList.add('show');
+  }
+  function closeRuleDetails() {
+    document.getElementById('rule-mask').classList.remove('show');
+  }
+  document.getElementById('rule-mask').addEventListener('click', (e) => { if (e.target.id === 'rule-mask') closeRuleDetails(); });
+
+  function setAssignResult(kind, title, desc, reasons = []) {
+    const box = document.getElementById('assign-result');
+    box.className = `assign-result ${kind}`;
+    document.getElementById('result-title').textContent = title;
+    document.getElementById('result-desc').textContent = desc;
+    document.getElementById('reason-chips').innerHTML = reasons.map(r => `<span class="reason-chip">${r}</span>`).join('');
+    document.getElementById('assign-save').disabled = kind === 'red' || kind === 'neutral';
+  }
+
+  function openAssign(id, targetName, targetResource, targetDate) {
+    const d = data[id] || data.zs;
+    state.assignId = id;
+    state.assignTarget = targetResource ? { resource: targetResource, date: targetDate } : null;
+    document.getElementById('m-date').textContent = d.date;
+    document.getElementById('m-time').textContent = d.time;
+    document.getElementById('m-source').textContent = d.source;
+    document.getElementById('m-group').textContent = d.group;
+    document.getElementById('m-generated').textContent = d.generated;
+    document.getElementById('m-segments').innerHTML = segmentRows(d.segments);
+    const select = document.getElementById('candidate');
+    select.value = '';
+    if (targetName) {
+      const opt = [...select.options].find(o => o.textContent.trim() === targetName);
+      if (opt) select.value = opt.value || opt.textContent;
+    }
+    updateCandidate();
+    document.getElementById('assign-mask').classList.add('show');
+  }
+
+  function tableEmptyRow(colspan) {
+    return `<tr class="table-empty-row"><td colspan="${colspan}"><div class="table-empty"><svg viewBox="0 0 48 48"><path d="M7 18V12h13l4 4h17v19H7V18z"/><path d="M8 22h32l-4 10H12L8 22z"/></svg><span>No Data</span></div></td></tr>`;
+  }
+
+  function updateCandidate() {
+    const v = document.getElementById('candidate').value;
+    const d = data[state.assignId] || data.zs;
+    const empty = document.getElementById('e-empty');
+    const wrap = document.getElementById('existing-wrap');
+    const mergedRow = document.getElementById('merged-row');
+    const mergedTableRow = document.getElementById('merged-table-row');
+    const summary = document.getElementById('e-summary');
+    const uBody = document.getElementById('u-segments');
+    const rule = document.getElementById('e-rule');
+    const group = document.getElementById('existing-group');
+    const segmentRow = document.getElementById('segment-row');
+    mergedRow.classList.add('hidden');
+    mergedTableRow.classList.add('hidden');
+    uBody.innerHTML = '';
+
+    if (!v) {
+      group.classList.add('hidden');
+      segmentRow.classList.remove('hidden');
+      summary.textContent = '-';
+      rule.textContent = '-';
+      rule.disabled = true;
+      empty.textContent = 'Select a replacement to view the existing schedule.';
+      empty.classList.remove('hidden');
+      wrap.classList.add('hidden');
+      setAssignResult('neutral', 'Select a replacement', 'Schedule and conflict checks will appear here.');
+      return;
+    }
+
+    const ex = existingSchedules[v];
+    if (ex && ex.pending) {
+      group.classList.add('hidden');
+      setAssignResult('red', 'Pending application', 'The employee has a pending application for the open shift period.');
+      return;
+    }
+    if (!ex) {
+      group.classList.add('hidden');
+      segmentRow.classList.remove('hidden');
+      const merged = d.segments.map(seg => ({ ...seg, source: 'Open' })).sort((a, b) => a.s.localeCompare(b.s));
+      document.getElementById('merged-segments').innerHTML = mergedSegmentRows(merged);
+      document.getElementById('merged-summary').textContent = combinedSummary(merged);
+      mergedRow.classList.remove('hidden');
+      mergedTableRow.classList.remove('hidden');
+      setAssignResult('green', 'No schedule on this date.', 'The Open Shift can be assigned directly.');
+      return;
+    }
+
+    if (ex.off) {
+      group.classList.remove('hidden');
+      segmentRow.classList.add('hidden');
+      summary.textContent = 'OFF';
+      rule.textContent = ex.ruleGroup || 'Default Rule Group';
+      rule.disabled = !ex.ruleGroup;
+      uBody.innerHTML = tableEmptyRow(5);
+      if (ex.offLocked) {
+        setAssignResult('red', 'OFF locked for editing', 'The OFF for this day is locked for editing and cannot be modified.');
+      } else {
+        const merged = d.segments.map(seg => ({ ...seg, source: 'Open' })).sort((a, b) => a.s.localeCompare(b.s));
+        document.getElementById('merged-segments').innerHTML = mergedSegmentRows(merged);
+        document.getElementById('merged-summary').textContent = combinedSummary(merged);
+        mergedRow.classList.remove('hidden');
+        mergedTableRow.classList.remove('hidden');
+        setAssignResult('amber', 'OFF on this date.', 'Assigning will replace the existing OFF.');
+      }
+      return;
+    }
+
+    if (!ex.segments.length) {
+      group.classList.add('hidden');
+      segmentRow.classList.remove('hidden');
+      const merged = d.segments.map(seg => ({ ...seg, source: 'Open' })).sort((a, b) => a.s.localeCompare(b.s));
+      document.getElementById('merged-segments').innerHTML = mergedSegmentRows(merged);
+      document.getElementById('merged-summary').textContent = combinedSummary(merged);
+      mergedRow.classList.remove('hidden');
+      mergedTableRow.classList.remove('hidden');
+      setAssignResult('green', 'No schedule on this date.', 'The Open Shift can be assigned directly.');
+      return;
+    }
+
+    group.classList.remove('hidden');
+    segmentRow.classList.remove('hidden');
+    empty.classList.add('hidden');
+    wrap.classList.remove('hidden');
+    summary.textContent = combinedSummary(ex.segments);
+    rule.textContent = ex.ruleGroup || '-';
+    rule.disabled = !ex.ruleGroup;
+    document.getElementById('e-segments').innerHTML = segmentRows(ex.segments);
+
+    if (ex.started) {
+      setAssignResult('red', 'Shift already started', 'The existing shift has already started and cannot be modified.');
+      return;
+    }
+
+    const unav = ex.unavailable || [];
+    if (unav.length) {
+      uBody.innerHTML = unavailableRows(unav);
+    } else {
+      uBody.innerHTML = tableEmptyRow(5);
+    }
+
+    if (ex.conflict) {
+      const reasons = ex.reasons || [];
+      const first = reasons[0] || '';
+      let title = 'Conflict — cannot assign';
+      let desc = 'Resolve the conflict before assigning this Open Shift.';
+      if (first.indexOf('Time conflict') === 0) {
+        title = 'Time conflict';
+        desc = 'Choose another employee or adjust the schedule.';
+      } else if (first.indexOf('Unavailable') === 0) {
+        title = 'Unavailable period';
+        desc = 'The employee has an unavailable period during this shift.';
+      } else if (first.indexOf('Lock Edit') === 0) {
+        title = 'Locked segment';
+        desc = 'The overlapping segment is locked for editing and cannot be merged.';
+      }
+      setAssignResult('red', title, desc, reasons);
+      return;
+    }
+
+    setAssignResult('green', 'No conflict.', 'The Open Shift will be merged with the existing shift.');
+    const merged = [
+      ...ex.segments.map(seg => ({ ...seg, source: 'Existing' })),
+      ...d.segments.map(seg => ({ ...seg, source: 'Open' }))
+    ].sort((a, b) => a.s.localeCompare(b.s));
+    document.getElementById('merged-segments').innerHTML = mergedSegmentRows(merged);
+    document.getElementById('merged-summary').textContent = combinedSummary(merged);
+    mergedRow.classList.remove('hidden');
+    mergedTableRow.classList.remove('hidden');
+  }
+
+  document.getElementById('candidate').addEventListener('change', updateCandidate);
+
+  function closeAssign() { document.getElementById('assign-mask').classList.remove('show'); }
+
+  function confirmAssign() {
+    const v = document.getElementById('candidate').value;
+    if (!v) { toast('请选择替代员工。 / Select a replacement employee.'); return; }
+    if (document.getElementById('assign-save').disabled) {
+      toast('存在冲突，无法分配。 / The Open Shift cannot be assigned due to conflicts.');
+      return;
+    }
+    if (existingSchedules[v] && existingSchedules[v].conflict) {
+      toast('该员工在所选日期已有冲突的排班。 / The employee has a conflicting shift on the selected date.');
+      return;
+    }
+    const id = state.assignId;
+    const target = state.assignTarget;
+    closeAssign();
+    const row = document.querySelector(`#queue-body tr[data-id="${id}"]`);
+    if (row) {
+      const tag = row.querySelector('.status-cell .tag');
+      if (tag) { tag.className = 'tag assigned'; tag.textContent = 'Assigned'; }
+      row.setAttribute('draggable', 'false');
+      row.dataset.draggable = 'false';
+      const handle = row.querySelector('.drag-handle');
+      if (handle) handle.remove();
+      const actions = row.querySelector('.actions');
+      if (actions) actions.innerHTML = '<span class="muted">-</span>';
+    }
+    if (target) {
+      const cell = document.querySelector(`.cell[data-resource="${target.resource}"][data-date="${target.date}"]`);
+      if (cell) {
+        const mergedVisible = !document.getElementById('merged-row').classList.contains('hidden');
+        const text = mergedVisible ? document.getElementById('merged-summary').innerText : document.getElementById('m-time').innerText;
+        cell.innerHTML = `<div class="cell-text">${text}</div>`;
+      }
+    }
+    updateBadge();
+    toast('法规校验通过，开放班次分配成功。 / Regulatory validation passed. Open shift assigned successfully.');
+  }
+
+  document.getElementById('assign-mask').addEventListener('click', (e) => { if (e.target.id === 'assign-mask') closeAssign(); });
+
+  function openBidding(id) {
+    const d = data[id];
+    if (!d) return;
+    state.selected = id;
+    selectRow(id);
+    document.getElementById('b-shift-date').value = `${d.date} - ${d.date}`;
+    const parts = d.group.split(' / ');
+    const folder = document.querySelector('#b-groups-body .b-folder');
+    const group = document.querySelector('#b-groups-body .b-group');
+    if (folder) folder.value = parts[0];
+    if (group) group.value = parts[1] || 'A';
+    const tbody = document.getElementById('b-segments');
+    tbody.innerHTML = d.segments.map((seg, i) => `<tr><td>${i + 1}</td><td>${seg.t}</td><td>${seg.s}-${seg.e}</td><td class="num">${seg.d}</td><td>${seg.p}</td></tr>`).join('');
+    document.getElementById('bidding-mask').classList.add('show');
+  }
+  function closeBidding() { document.getElementById('bidding-mask').classList.remove('show'); }
+  function confirmBidding() {
+    const id = state.selected;
+    closeBidding();
+    if (!id) { toast('竞标班次已创建。 / Bidding shift created.'); return; }
+    const row = document.querySelector(`#queue-body tr[data-id="${id}"]`);
+    if (!row) { toast('竞标班次已创建。 / Bidding shift created.'); return; }
+    const tag = row.querySelector('.status-cell .tag');
+    if (tag) { tag.className = 'tag bidding'; tag.textContent = 'Bidding'; }
+    row.dataset.draggable = 'false';
+    row.setAttribute('draggable', 'false');
+    const handle = row.querySelector('.drag-handle');
+    if (handle) handle.remove();
+    const bid = row.querySelector(`[data-bid="${id}"]`);
+    if (bid) bid.remove();
+    updateBadge();
+    toast('转为竞标成功，竞标班次已创建。 / Converted to bidding successfully.');
+  }
+  function updateBadge() {
+    const n = [...document.querySelectorAll('#queue-body tr.group-start')].filter(r => r.querySelector('.tag.open')).length;
+    const tab = document.getElementById('tab-count');
+    if (tab) { tab.textContent = n; tab.style.display = n ? 'inline-grid' : 'none'; }
+    const toolbar = document.querySelector('#toolbar-open-shift .badge');
+    if (toolbar) { toolbar.textContent = n; toolbar.style.display = n ? 'grid' : 'none'; }
+    const scope = document.querySelector('.scope-count');
+    if (scope) scope.textContent = `${n} open in your scope`;
+  }
+  document.getElementById('bidding-mask').addEventListener('click', (e) => { if (e.target.id === 'bidding-mask') closeBidding(); });
+
+
+  let activePopconfirm = null;
+  let pendingDeleteId = null;
+
+  function closeDeleteConfirm() {
+    if (activePopconfirm) activePopconfirm.remove();
+    activePopconfirm = null;
+    pendingDeleteId = null;
+  }
+
+  function openDeleteConfirm(btn) {
+    closeDeleteConfirm();
+    pendingDeleteId = btn.dataset.delete;
+    const stage = document.getElementById('stage');
+    const stageRect = stage.getBoundingClientRect();
+    const scale = stageRect.width / 1920;
+    const btnRect = btn.getBoundingClientRect();
+    const width = 300;
+    let left = (btnRect.left - stageRect.left) / scale;
+    let top = (btnRect.bottom - stageRect.top) / scale + 6;
+    if (left + width > 1900) left = 1900 - width;
+    if (left < 8) left = 8;
+
+    const pop = document.createElement('div');
+    pop.className = 'popconfirm';
+    pop.setAttribute('role', 'alertdialog');
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
+    pop.innerHTML = `
+      <p class="popconfirm-text">Are you sure you want to delete the open shift？</p>
+      <div class="popconfirm-actions">
+        <button type="button" class="popconfirm-btn" onclick="closeDeleteConfirm()">Cancel</button>
+        <button type="button" class="popconfirm-btn confirm" onclick="confirmDelete()">Confirm</button>
+      </div>`;
+    stage.appendChild(pop);
+    activePopconfirm = pop;
+  }
+
+  function confirmDelete() {
+    const id = pendingDeleteId;
+    closeDeleteConfirm();
+    if (!id) return;
+    document.querySelectorAll(`#queue-body tr[data-group="${id}"]`).forEach(r => r.remove());
+    if (state.selected === id) state.selected = null;
+    updateBadge();
+    toast('开放班次已删除。 / Open shift deleted.');
+  }
+  document.addEventListener('click', (e) => {
+    if (activePopconfirm && !e.target.closest('.popconfirm') && !e.target.closest('[data-delete]')) closeDeleteConfirm();
+  });
+
+  const sortState = { key: null, dir: 'asc' };
+  function sortGroups(key) {
+    const tbody = document.getElementById('queue-body');
+    const groups = [];
+    let current = null;
+    [...tbody.children].forEach(row => {
+      if (row.classList.contains('group-start')) {
+        current = { start: row, rows: [row] };
+        groups.push(current);
+      } else if (current) {
+        current.rows.push(row);
+      }
+    });
+    groups.sort((a, b) => {
+      const av = key === 'date' ? a.start.dataset.date : a.start.dataset.label.split('-')[0];
+      const bv = key === 'date' ? b.start.dataset.date : b.start.dataset.label.split('-')[0];
+      return sortState.dir === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+    });
+    groups.forEach(g => g.rows.forEach(r => tbody.appendChild(r)));
+    document.querySelectorAll('.qtable th.sortable').forEach(th => {
+      const active = th.dataset.sort === key;
+      th.classList.toggle('sort-asc', active && sortState.dir === 'asc');
+      th.classList.toggle('sort-desc', active && sortState.dir === 'desc');
+      th.setAttribute('aria-sort', active ? (sortState.dir === 'asc' ? 'ascending' : 'descending') : 'none');
+    });
+  }
+  document.querySelectorAll('.qtable th.sortable').forEach(th => {
+    th.addEventListener('click', () => {
+      const key = th.dataset.sort;
+      if (sortState.key === key) {
+        sortState.dir = sortState.dir === 'asc' ? 'desc' : 'asc';
+      } else {
+        sortState.key = key;
+        sortState.dir = 'asc';
+      }
+      sortGroups(key);
+    });
+  });
+
+  function openFilter() {
+    document.getElementById('filter-mask').classList.add('show');
+  }
+  function closeFilter() {
+    document.getElementById('filter-mask').classList.remove('show');
+  }
+  function resetFilter() {
+    document.querySelectorAll('#filter-mask input[type="text"]').forEach(i => { i.value = ''; });
+    document.querySelectorAll('#filter-mask select').forEach(s => { s.selectedIndex = 0; });
+    document.querySelectorAll('#filter-mask input[type="checkbox"]').forEach(c => { c.checked = false; });
+    updateStatusLabel();
+    ['fs-date', 'fs-start', 'fs-end', 'fs-generated'].forEach(prefix => {
+      document.getElementById(prefix + '-time2').classList.add('hidden');
+      document.getElementById(prefix + '-sep').classList.add('hidden');
+      document.getElementById(prefix + '-time2').value = '';
+    });
+  }
+  function toggleTimeRange(prefix) {
+    const between = document.getElementById(prefix + '-op').value === 'between';
+    document.getElementById(prefix + '-time2').classList.toggle('hidden', !between);
+    document.getElementById(prefix + '-sep').classList.toggle('hidden', !between);
+    if (!between) document.getElementById(prefix + '-time2').value = '';
+  }
+  function applyFilter() {
+    const textIds = ['fs-date-time', 'fs-date-time2', 'fs-start-time', 'fs-start-time2', 'fs-end-time', 'fs-end-time2', 'fs-comment', 'fs-name', 'fs-no', 'fs-generated-time', 'fs-generated-time2'];
+    let count = textIds.filter(id => document.getElementById(id).value.trim()).length;
+    count += ['fs-path', 'fs-folder', 'fs-group'].filter(id => document.getElementById(id).value).length;
+    const statuses = [...document.querySelectorAll('#filter-mask input[name="fs-status"]:checked')].map(c => c.value);
+    count += statuses.length ? 1 : 0;
+    closeFilter();
+    if (!count) {
+      toast('No filters applied. / 未应用筛选条件。');
+      return;
+    }
+    toast(`${count} filter${count === 1 ? '' : 's'} applied. / 已应用 ${count} 个筛选条件。`);
+  }
+  document.getElementById('fs-date-op').addEventListener('change', () => toggleTimeRange('fs-date'));
+  document.getElementById('fs-start-op').addEventListener('change', () => toggleTimeRange('fs-start'));
+  document.getElementById('fs-end-op').addEventListener('change', () => toggleTimeRange('fs-end'));
+  document.getElementById('fs-generated-op').addEventListener('change', () => toggleTimeRange('fs-generated'));
+
+  function updateStatusLabel() {
+    const checked = [...document.querySelectorAll('#fs-status-menu input:checked')].map(c => c.value);
+    const label = document.getElementById('fs-status-label');
+    label.textContent = checked.length ? checked.join(', ') : 'Select status';
+    label.classList.toggle('placeholder', !checked.length);
+  }
+  document.getElementById('fs-status-trigger').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const menu = document.getElementById('fs-status-menu');
+    const open = menu.classList.toggle('hidden');
+    e.currentTarget.setAttribute('aria-expanded', String(!open));
+  });
+  document.getElementById('fs-status-menu').addEventListener('change', updateStatusLabel);
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#fs-status-ms')) {
+      document.getElementById('fs-status-menu').classList.add('hidden');
+      document.getElementById('fs-status-trigger').setAttribute('aria-expanded', 'false');
+    }
+  });
+  document.getElementById('filter-mask').addEventListener('click', (e) => { if (e.target.id === 'filter-mask') closeFilter(); });
+  document.getElementById('b-swap')?.addEventListener('change', (e) => {
+    document.getElementById('b-swap-label').textContent = e.target.checked ? 'Yes' : 'No';
+  });
+  document.getElementById('b-add-group').addEventListener('click', () => {
+    const body = document.getElementById('b-groups-body');
+    const row = body.rows[0].cloneNode(true);
+    row.querySelectorAll('select').forEach(s => { s.selectedIndex = 0; });
+    body.appendChild(row);
+    [...body.rows].forEach((r, i) => { r.cells[0].textContent = i + 1; });
+  });
+  document.getElementById('b-groups-body').addEventListener('click', (e) => {
+    const btn = e.target.closest('.sg-action');
+    if (!btn) return;
+    const body = document.getElementById('b-groups-body');
+    if (body.rows.length <= 1) return;
+    btn.closest('tr').remove();
+    [...body.rows].forEach((r, i) => { r.cells[0].textContent = i + 1; });
+  });
+  document.getElementById('data-filter-btn').addEventListener('click', openFilter);
+  document.getElementById('fields-btn').addEventListener('click', () => toast('Display Fields: show, hide or reorder columns. / 显示字段配置。'));
+
+  const tableWrap = document.querySelector('.table-wrap');
+  const hScroll = document.getElementById('h-scroll');
+  const hThumb = document.getElementById('h-thumb');
+  function syncHScroll() {
+    if (!tableWrap || !hScroll || !hThumb) return;
+    const ratio = tableWrap.clientWidth / tableWrap.scrollWidth;
+    const thumbW = Math.max(40, Math.round(hScroll.clientWidth * ratio));
+    hThumb.style.width = thumbW + 'px';
+    const maxLeft = hScroll.clientWidth - thumbW;
+    const maxScroll = tableWrap.scrollWidth - tableWrap.clientWidth;
+    const left = maxScroll > 0 ? (tableWrap.scrollLeft / maxScroll) * maxLeft : 0;
+    hThumb.style.left = left + 'px';
+  }
+  tableWrap.addEventListener('scroll', syncHScroll);
+  window.addEventListener('resize', syncHScroll);
+  hScroll.addEventListener('click', (e) => {
+    if (e.target === hThumb) return;
+    const rect = hScroll.getBoundingClientRect();
+    const p = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    tableWrap.scrollLeft = p * (tableWrap.scrollWidth - tableWrap.clientWidth);
+  });
+  syncHScroll();
+
+  function fitStage() {
+    const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    document.getElementById('stage').style.setProperty('--stage-scale', scale);
+  }
+  window.addEventListener('resize', fitStage);
+  fitStage();
+
+</script>
+
+<script>
+(() => {
+  let floating = null;
+  let hideTimer = null;
+  const clearHide = () => { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; } };
+  const closeMenu = () => { clearHide(); if (floating) { floating.remove(); floating = null; } };
+  const scheduleClose = () => { clearHide(); hideTimer = setTimeout(closeMenu, 180); };
+
+  function actionIcon(btn) {
+    if (btn.dataset.assign) return '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 19c0-3 2.7-5 6-5 1.2 0 2.3.3 3.2.8"/><path d="M17 11v6M14 14h6"/></svg>';
+    if (btn.dataset.bid) return '<svg viewBox="0 0 24 24"><path d="M14 3l7 7-3 3-7-7 3-3z"/><path d="M10 7l-6 6 4 4 6-6"/><path d="M3 21l4-4"/></svg>';
+    return '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/><path d="M10 11v5M14 11v5"/></svg>';
+  }
+
+  function decorate(btn) {
+    if (!btn.querySelector('svg')) btn.insertAdjacentHTML('afterbegin', actionIcon(btn));
+  }
+
+  function bindClone(clone, menu) {
+    clone.querySelectorAll('button').forEach(btn => {
+      decorate(btn);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.assign || btn.dataset.bid || btn.dataset.delete;
+        if (!id) return;
+        if (btn.dataset.delete) {
+          openDeleteConfirm(btn);
+          closeMenu();
+          return;
+        }
+        closeMenu();
+        const selector = btn.dataset.assign ? `[data-assign="${id}"]` : `[data-bid="${id}"]`;
+        const original = menu.closest('tr').querySelector(selector);
+        if (original) original.click();
+      });
+    });
+    clone.addEventListener('mouseenter', clearHide);
+    clone.addEventListener('mouseleave', scheduleClose);
+  }
+
+  function openMenu(menu) {
+    closeMenu();
+    const source = menu.querySelector('.action-popover');
+    if (!source || !source.querySelector('button')) return;
+    const clone = source.cloneNode(true);
+    clone.classList.add('floating-action-popover');
+    document.body.appendChild(clone);
+    const r = menu.getBoundingClientRect();
+    const width = clone.offsetWidth || 150;
+    const left = Math.max(8, Math.min(window.innerWidth - width - 8, r.right - width));
+    const height = clone.offsetHeight || 120;
+    const top = (r.bottom + height + 8 > window.innerHeight)
+      ? Math.max(8, r.top - height - 4)
+      : r.bottom + 4;
+    clone.style.left = `${left}px`;
+    clone.style.top = `${top}px`;
+    bindClone(clone, menu);
+    menu.querySelector('.action-trigger').setAttribute('aria-expanded', 'true');
+    floating = clone;
+  }
+
+  document.querySelectorAll('.action-menu').forEach(menu => {
+    const trigger = menu.querySelector('.action-trigger');
+    if (!trigger) return;
+    menu.addEventListener('mouseenter', () => { clearHide(); openMenu(menu); });
+    menu.addEventListener('mouseleave', scheduleClose);
+    trigger.addEventListener('click', (e) => { e.stopPropagation(); floating ? closeMenu() : openMenu(menu); });
+  });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.floating-action-popover') && !e.target.closest('.action-menu')) closeMenu(); });
+  window.addEventListener('scroll', closeMenu, true);
+  window.addEventListener('resize', closeMenu);
+})();
+</script>
+</body>
+</html>
